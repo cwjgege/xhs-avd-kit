@@ -1,0 +1,6 @@
+id=xhs_disguise
+name=XHS Device Disguise
+version=1.0
+versionCode=1
+author=local
+description=把模拟器伪装成 Pixel 7（含 build 指纹、SoC、硬件名）
