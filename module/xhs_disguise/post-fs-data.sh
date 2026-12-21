@@ -64,7 +64,7 @@ for k in \
   ro.boot.qemu.settings.system.screen_off_timeout; do
   $R --delete "$k"
 done
-$R -n ro.boot.qemu.avd_name panther
+# 保留 emulator 给的 ro.boot.qemu.avd_name（工作台据此绑定 scrcpy 实时流）
 
 # Build.* 残留的模拟器特征
 rp ro.product.board panther

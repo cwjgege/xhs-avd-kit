@@ -4,7 +4,7 @@ R=/debug_ramdisk/resetprop
 [ -x "$R" ] || R=/data/adb/magisk/resetprop
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
 sleep 5
-for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density ro.boot.qemu.avd_name \
+for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \
          ro.boot.qemu.adb.pubkey ro.boot.logcat ro.boot.debug.hwui.renderer \
          ro.boot.dalvik.vm.heapsize ro.boot.opengles.version \
          vendor.qemu.vport.bluetooth vendor.qemu.vport.modem; do
