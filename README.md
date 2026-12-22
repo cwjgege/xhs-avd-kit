@@ -136,7 +136,11 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
-- 地址：https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar
-- 大小：2430172672 bytes
-- sha256：`d45f9bd1656968ad63d9ecf2b6df5dacb72622e7086f5c029f987bbf7ab52795`
+- GitHub 单资产上限 2 GiB，母版拆成两片（应用会自动下载、合并并校验完整 sha256）：
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar.001
+    - 1500000000 bytes，sha256 `082de04e107f73283abdc58dcd71e7300edc5bcb5f8d4274545083a030fd61cd`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar.002
+    - 930172672 bytes，sha256 `b6a3c8ea069b676dd6e78325a1e7c36e6c2fd2339949dab75c27b188fd4f9d7d`
+- 合并后：2430172672 bytes，sha256 `d45f9bd1656968ad63d9ecf2b6df5dacb72622e7086f5c029f987bbf7ab52795`
+- 手动合并：`cat rooted_xhs_template.tar.001 rooted_xhs_template.tar.002 > rooted_xhs_template.tar`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
