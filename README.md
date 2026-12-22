@@ -137,6 +137,6 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
 - 地址：https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar
-- 大小：2006354432 bytes
-- sha256：`f9d43c324541153be933ef23ea1bdd5d6a1b67561d63668a4fa6043ba13e602d`
+- 大小：2047638528 bytes
+- sha256：`40a59ff6485c31927d74f790818ecffaa93d2511d731516d48a8fc2ba81086a5`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
