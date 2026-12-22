@@ -5,8 +5,9 @@ macOS 上批量创建「已 root / 可伪装多种机型 / 可切换 SIM 运营�
 核心思路：**母版 AVD 克隆 + profile**。母版里已经装好 Magisk / Zygisk Next / Zygisk Assistant / `xhs_disguise` 模块
 （9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名/IMEI/基带/NFC 特性 + 随机默认 GPS 坐标）；
 `create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）、随机 GPS 坐标与蓝牙 MAC；
-`start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块 `service.sh` 在开机后把
-`gsm.*` / 时区等属性设成对应地区并持续守护，启动后注入默认 GPS 坐标。
+`start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块在 zygote 启动前及开机后
+把**整套区域信号**（系统语言/locale、时区、运营商与 SIM 国家码、首选 APN、Wi-Fi 国家码、厂商地区字段）设成对应地区
+并持续守护：选 `cn_xhs` 全量保持中国，选 `us_tiktok` 全量切成美国；启动后注入默认 GPS 坐标。
 
 ## 目录结构
 
@@ -17,15 +18,15 @@ profiles/
   cn_xhs.env             中国区（中国移动 460/00, zh-CN, Asia/Shanghai）
   us_tiktok.env          美区（T-Mobile 310/260, en-US, America/Los_Angeles）
 sim/
-  cn_mobile.icc.xml      SIM 卡 ICC 配置（IMSI 前缀 46000，EF_AD 声明 MNC 2 位）
-  tmobile_us.icc.xml     SIM 卡 ICC 配置（IMSI 前缀 310260）
-  numeric_operator.xml   运营商 numeric → 名称表
+  cn_mobile.icc.xml      SIM 卡 ICC 配置（IMSI 前缀 46000，ICCID 前缀 89860012，+86 号码，EF_AD 声明 MNC 2 位）
+  tmobile_us.icc.xml     SIM 卡 ICC 配置（IMSI 前缀 310260，ICCID 前缀 89012602，+1 号码，美区 FPLMN，EF_AD 声明 MNC 3 位）
+  numeric_operator.xml   运营商 numeric → 名称表（中国移动 46000 / T-Mobile 310260）
 module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
   module.prop
   devices/*.prop         9 套 Android 15 机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、
                          三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI）
-  post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理 + 按 serial 派生 IMEI 并补丁 RIL 库 + NFC 属性
-  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname/蓝牙名 + 纠正 baseband
+  post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理 + 按 profile 预置区域/语言/时区/运营商/SIM 属性 + 按 serial 派生 IMEI 并补丁 RIL 库 + NFC 属性
+  service.sh             boot 后 qemu 清理 + 按 profile 设置并守护区域（locale/时区/运营商/Wi-Fi 国家码/时间格式）+ 按 serial 生成 MAC/hostname/蓝牙名 + 纠正 baseband
   system/etc/permissions/  NFC 特性 XML（android.hardware.nfc*.xml，Magisk 覆盖 /system）
 ```
 
@@ -86,10 +87,10 @@ Luhn 校验位），把创建时选定的机型写入 `profile.env` 的 `DEVICE_
 - `BLUETOOTH_MAC`：该机蓝牙 MAC（同时写入 AVD 目录的 `netsim.ini`；netsimd 读取时字节序反转，guest 里显示的就是这里的值）
 - `SERIAL=26<12位十六进制>`：该机序列号（模块据此派生 IMEI / Wi-Fi MAC / hostname / 蓝牙名）
 
-新增地区：复制一个 `.env` → 准备 `sim/<SIM_ID>.icc.xml`（改 `<CIMI>` 的 IMSI；MNC 为 2 位时还要把
-EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
-在 `sim/numeric_operator.xml` 加一条 → 在 `module/xhs_disguise/service.sh` 的 `case "$PROFILE"` 里加一条
-（设 `P_MCC/P_MNC/P_ISO/P_ALPHA/P_TZ`）。
+新增地区：复制一个 `.env` → 准备 `sim/<SIM_ID>.icc.xml`（改 `<CIMI>` 的 IMSI、`<CCID>` 与 EF_B0 的 ICCID、
+MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `144,0,01000002`，3 位 MNC 用 `144,0,00000003`）→
+在 `sim/numeric_operator.xml` 加一条 → 在 `module/xhs_disguise/post-fs-data.sh` 和 `service.sh` 的
+`case "$PROFILE"` 里各加一套区域映射（`P_MCC/P_MNC/P_ISO/P_ALPHA/P_LOCALE/P_LANG/P_COUNTRY/P_TZ/P_TIME_12_24`）。
 
 ## 工作原理
 
@@ -102,13 +103,17 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 2. **start_avd.sh**
    - `emulator -avd <name> -port <port> ...`，并追加
      `-append-userspace-opt androidboot.qemu.profile=<PROFILE_ID>`（guest 里是 `ro.boot.qemu.profile`）
-   - 模块 `service.sh` 等 `sys.boot_completed` 后 `resetprop` 一组 `gsm.*`（operator/sim operator 的
-     numeric、alpha、iso-country、`debug.tracing.mcc/mnc`）和 `persist.sys.timezone`
-   - **守护循环**：telephony 在飞行模式/信号事件后会把 `gsm.*` 刷回模拟器默认值（`311740` /
-     `Android Virtual Operator`），service.sh 每 20 秒检查一次并重新写回 profile 的值
+   - **区域预置（post-fs-data，zygote 启动前）**：按 profile 写入 `persist.sys.locale/language/country`、
+     `ro.product.locale*`、`persist.sys.timezone`、`persist.sys.wifi.country_code`、`gsm.operator.*` /
+     `gsm.sim.operator.*`、`debug.tracing.mcc/mnc`，以及厂商地区字段（Pixel `ro.boot.hardware.coo`、
+     小米 `ro.miui.region`、三星 `ro.csc.*`）；因此首次开机系统语言就是目标地区，无需再重启一次
+   - **区域守护（service.sh）**：等 `sys.boot_completed` 后同步 `settings system_locales`、`time_12_24`、
+     `global auto_time_zone=0`（避免模拟器按宿主机时区自动改写）、`global wifi_country_code`，并用 root 执行
+     `cmd wifi force-country-code enabled <US|CN>`；之后在守护循环里检查并纠正 `gsm.*`、locale、时区、Wi-Fi 国家码
+   - **守护循环**：telephony 在飞行模式/信号事件后可能把 `gsm.*` 刷回模拟器默认值，service.sh 每 20 秒检查一次并重新写回 profile 的值
    - 开机完成后读 `profile.env` 的 `GPS_LAT/GPS_LON`，通过 `adb emu geo fix <lon> <lat>` 注入（每次启动都执行）
    - 首次启动（没有 `.provisioned`）还会：`settings put secure android_id <random>`、
-     `setprop persist.sys.locale`（重启后生效）、`pm clear com.xingin.xhs`
+     `setprop persist.sys.locale`（兜底；正常由模块 post-fs-data 首启前写好）、`pm clear com.xingin.xhs`
 3. 因为 profile 参数每次启动都带，**重启后配置不变**。
 4. 模块 `post-fs-data.sh` / `service.sh` 还会做设备标识随机化：
 
@@ -121,6 +126,7 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 | eth0 / wlan0 MAC、hostname、蓝牙名 | 由 serial 派生 | `post-fs-data.sh` + `service.sh` |
 | 基带 | 机型档案 `gsm.version.baseband` | 4 套缺失档案已补（小米 14 / Redmi Note 13 Pro / Xperia 1 V / 1 VI），Pixel 7/8/9 的 `-1111111` 占位后缀已换掉；框架启动后会写回 `1.0.0.0`，`service.sh` 在 boot 后及守护循环里再纠正 |
 | GPS | `profile.env` 的 `GPS_LAT/GPS_LON` | 每次 `start_avd.sh` / 工作台启动后 `adb emu geo fix`；可手改 |
+| 区域 / 语言 / 时区 / Wi-Fi | profile 内置映射（`cn_xhs` / `us_tiktok`） | 系统语言与 `am get-config` locale、时区、SIM 运营商/IMSI/ICCID/号码/国家码、首选 APN、Wi-Fi 国家码、厂商地区字段全部跟随 profile；`auto_time_zone=0` 防止被宿主机时区改写 |
 | NFC | Magisk 覆盖 `android.hardware.nfc*.xml` + `ro.hardware.nfc_nci=nxp` | 无 NFC 控制器：`pm list features` 能看到 NFC 特性，但 `NfcAdapter` 仍为 null，无真实读卡能力 |
 
 ## 已验证 (2026-12)
@@ -139,18 +145,44 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
   `gsm.operator.*` 被守护循环纠正回 46000 / 中国移动。
 - 冷启动（杀 emulator 再 `start_avd.sh`）后以上值依旧生效。
 
+### 区域一致性验证（2026-12）
+
+- 美区首启克隆（Xiaomi 14 / Pixel 7 / Galaxy S23）：`persist.sys.locale=en-US`、
+  `ro.product.locale=en-US`、`am get-config` 含 `mcc310-mnc260-en-rUS`、
+  `settings system_locales=en-US`、`time_12_24=12`、`persist.sys.timezone=America/Los_Angeles`（重启后仍保持）、
+  `cmd wifi get-country-code` 与 `persist.sys.wifi.country_code=US`、
+  `gsm.operator.numeric=310260` / `alpha=T-Mobile` / `iso-country=us`、
+  `dumpsys isub`：`mcc=310 mnc=260`、`iccId=890126…`、`carrierName=T-Mobile`，
+  `dumpsys telephony.registry`：`rRplmn=310260`，首选 APN 为 `T-Mobile US LTE`；
+  Pixel `ro.boot.hardware.coo=US`、小米 `ro.miui.region=Global`、三星 `ro.csc.*=USA/US/XAA`。
+  全量 `getprop` 扫描无中国地区残留。
+- 中国区首启克隆（Galaxy S23）：`persist.sys.locale=zh-CN`、`am get-config` 含 `mcc460-…-zh-rCN`、
+  `settings system_locales=zh-CN`、`time_12_24=24`、`persist.sys.timezone=Asia/Shanghai`、
+  `cmd wifi get-country-code=CN`、`gsm.operator.numeric=46000` / `alpha=中国移动` / `iso-country=cn`、
+  `dumpsys isub`：`mcc=460 mnc=00`、`iccId=898600…`、`carrierName=中国移动`，
+  `dumpsys telephony.registry`：`rRplmn=46000`，首选 APN 为 `中国移动 (China Mobile) NET`；
+  三星 `ro.csc.*=CHN/CN/CHC`。全量属性扫描无美区残留。
+- 旧的「模拟器内部只有 311740」问题已由 EF_AD MNC 长度修正解决：SIM 正常注册后
+  `dumpsys telephony.registry` 的 `CellIdentity` / `rRplmn` 与 `isub` 的 MCC/MNC 都正确；
+  守护循环只负责在飞行模式/信号事件回退时补救。
+
 ## 注意 / 已知问题
 
-- **网络运营商是 emulator 写死的**：qemu 里 modem simulator 的运营商列表固定为
-  `311740 Android Virtual Operator` / `310300` / `310400`，所以 telephony 内部 `ServiceState`
-  （`TelephonyManager.getNetworkOperator()`）仍是 311740；只能靠 resetprop 覆盖 `gsm.operator.*` 系统属性。
-  `gsm.sim.operator.*` 走 SIM IMSI，已经是正确的 46000 / 中国移动。
+- **运营商注册**：modem simulator 仍自带 `311740 Android Virtual Operator` 等默认项，但 SIM 的 IMSI 前缀
+  与 EF_AD MNC 长度正确后（46000 为 2 位 MNC、310260 为 3 位），modem 会按 SIM 运营商注册，
+  `dumpsys` 中 `rRplmn` / `CellIdentity`/ `isub` 均为 profile 的值；`service.sh` 仍会覆盖并守护 `gsm.*` 属性，
+  防止飞行模式或信号切换时回退。
 - **deviceId 唯一性**：XHS 的 `deviceId`（如 `98369556-…`）来自设备级存储（keystore 派生），克隆后可能所有机一样；
   需要严格唯一可以再清 `/data/misc/keystore/persistent.sqlite`（未在脚本里做，风险自负）。
 - **改 SIM 配置必须在模拟器停止时**（见上方前置条件）。
 - **快照**：默认 `-no-snapshot`，避免 quickboot 快照带上旧属性/旧 build prop。
 - **多开资源**：每台默认 2G RAM / 4 核；多开建议 `--ram 1536M --cores 2`。
-- **locale**：`setprop persist.sys.locale` 只在下次重启生效（首次 provision 会提示）。
+- **locale**：模块在 zygote 启动前由 `post-fs-data.sh` 写入 `persist.sys.locale` 与 `ro.product.locale*`，
+  首次开机即生效；`service.sh` 还会同步 `settings system_locales`，不要再只靠 `setprop` 等重启。
+- **时区**：模拟器会默认按宿主机时区自动校准，模块已把 `settings global auto_time_zone` 置 0，
+  因此美区机在中国主机上也会保持 `America/Los_Angeles`。
+- **区域字段硬编码**：当前 `cn_xhs` / `us_tiktok` 的映射写在模块脚本的 `case` 里（profile.env 的
+  `LOCALE/TZ` 供 `start_avd.sh` 首次 provision 使用）；新增 profile 需同时改两个脚本，见上文。
 - **IMEI** 依赖当前 Android 15 模板里 `/vendor/lib64/libril-modem-lib.so` 的 8 条指令字签名；系统库一变，
   `post-fs-data.sh` 会检测失败并保持原厂值（`867400022047199`），需要按新反汇编更新偏移。
 - **NFC** 只有特性/属性伪装，没有 NfcService/HAL，`NfcAdapter` 为 null；部分 App/GMS 可能打印 warning 日志。
@@ -172,10 +204,11 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
 - GitHub 单资产上限 2 GiB，母版拆成两片（应用会自动下载、合并并校验完整 sha256）：
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v3/rooted_xhs_template.tar.001
-    - 1500000000 bytes，sha256 `fe1de139ac17770a2472e18a8f708d604c919fa622723ffaf0be504011f17976`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v3/rooted_xhs_template.tar.002
-    - 1008364288 bytes，sha256 `c2563c297def49e8d03bf9992e513cc7805af1d8d31ec916218a4bdc0af0e19d`
-- 合并后：2508364288 bytes，sha256 `6551cf2619ffc2e90b06f5ec416656142b6e4384799d06984a55af9b43d513f2`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4/rooted_xhs_template.tar.001
+    - 1500000000 bytes，sha256 `532eb1bfae147b427175b8f19c6a6976e930cd40d53aea08880973da82be7765`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4/rooted_xhs_template.tar.002
+    - 1046833920 bytes，sha256 `1e822f7e222f6185912e9b60f9ef87bbae5ebfc5490233fd408bcefbb1fab516`
+- 合并后：2546833920 bytes，sha256 `4885e4917ef4c4725000052eb9a1de02a7ab1f7eb5172f0bcf0dba5cadecdd4c`
 - 手动合并：`cat rooted_xhs_template.tar.001 rooted_xhs_template.tar.002 > rooted_xhs_template.tar`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
+- 本版模板包含模块 v1.6（完整区域伪装 + 自动时区关闭）、新 SIM 模板（CN EF_AD 2 位 MNC / 美区 ICCID 89012602 / 美区 +1 号码 / FPLMN / CN ICCID 89860012）以及更新后的 profiles。

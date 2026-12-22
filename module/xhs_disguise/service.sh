@@ -69,13 +69,15 @@ else
 fi
 $R -n net.hostname "android-${B}" 2>/dev/null
 
-# ---- region / carrier profile -------------------------------------------
-# 由宿主机 start_avd.sh 通过 -append-userspace-opt androidboot.qemu.profile=<id> 传入（即 ro.boot.qemu.profile）
+# ---- region / carrier / locale profile ----------------------------------
+# 由宿主机通过 -append-userspace-opt androidboot.qemu.profile=<id> 传入（即 ro.boot.qemu.profile）
 case "$PROFILE" in
   cn_xhs)
-    P_MCC=460; P_MNC=00; P_ISO=cn; P_ALPHA="中国移动"; P_TZ="Asia/Shanghai" ;;
+    P_MCC=460; P_MNC=00; P_ISO=cn; P_ALPHA="中国移动"
+    P_LOCALE=zh-CN; P_LANG=zh; P_COUNTRY=CN; P_TZ="Asia/Shanghai"; P_TIME_12_24=24 ;;
   us_tiktok)
-    P_MCC=310; P_MNC=260; P_ISO=us; P_ALPHA="T-Mobile"; P_TZ="America/Los_Angeles" ;;
+    P_MCC=310; P_MNC=260; P_ISO=us; P_ALPHA="T-Mobile"
+    P_LOCALE=en-US; P_LANG=en; P_COUNTRY=US; P_TZ="America/Los_Angeles"; P_TIME_12_24=12 ;;
 esac
 
 if [ -n "${P_MCC:-}" ]; then
@@ -90,8 +92,33 @@ if [ -n "${P_MCC:-}" ]; then
     $R -n debug.tracing.mcc "$P_MCC" 2>/dev/null
     $R -n debug.tracing.mnc "$P_MNC" 2>/dev/null
   }
+  apply_region() {
+    [ "$(getprop persist.sys.locale)" = "$P_LOCALE" ] || $R -n persist.sys.locale "$P_LOCALE" 2>/dev/null
+    [ "$(getprop persist.sys.language)" = "$P_LANG" ] || $R -n persist.sys.language "$P_LANG" 2>/dev/null
+    [ "$(getprop persist.sys.country)" = "$P_COUNTRY" ] || $R -n persist.sys.country "$P_COUNTRY" 2>/dev/null
+    [ "$(getprop ro.product.locale)" = "$P_LOCALE" ] || $R -n ro.product.locale "$P_LOCALE" 2>/dev/null
+    [ "$(getprop ro.product.locale.language)" = "$P_LANG" ] || $R -n ro.product.locale.language "$P_LANG" 2>/dev/null
+    [ "$(getprop ro.product.locale.region)" = "$P_COUNTRY" ] || $R -n ro.product.locale.region "$P_COUNTRY" 2>/dev/null
+    [ "$(getprop persist.sys.timezone)" = "$P_TZ" ] || $R -n persist.sys.timezone "$P_TZ" 2>/dev/null
+    [ "$(getprop persist.sys.wifi.country_code)" = "$P_COUNTRY" ] || $R -n persist.sys.wifi.country_code "$P_COUNTRY" 2>/dev/null
+    # 应用与框架读取的系统语言 / 时间格式设置
+    [ "$(settings get system system_locales 2>/dev/null)" = "$P_LOCALE" ] || settings put system system_locales "$P_LOCALE" 2>/dev/null
+    [ "$(settings get system time_12_24 2>/dev/null)" = "$P_TIME_12_24" ] || settings put system time_12_24 "$P_TIME_12_24" 2>/dev/null
+    # 禁止模拟器按宿主机自动校时区（否则宿主机在 +8 时美区会漂回 Asia/Shanghai）
+    [ "$(settings get global auto_time_zone 2>/dev/null)" = "0" ] || settings put global auto_time_zone 0 2>/dev/null
+    [ "$(settings get global wifi_country_code 2>/dev/null)" = "$P_COUNTRY" ] || settings put global wifi_country_code "$P_COUNTRY" 2>/dev/null
+    # Wi-Fi 国家码通常跟随 SIM/小区 MCC；这里再用 root 覆盖兜底
+    WIFI_CC="$(cmd wifi get-country-code 2>/dev/null)"
+    if [ -n "$WIFI_CC" ]; then
+      case "$WIFI_CC" in
+        *"= $P_COUNTRY"*) ;;
+        *) cmd wifi force-country-code enabled "$P_COUNTRY" >/dev/null 2>&1 ;;
+      esac
+    fi
+  }
 
   apply_profile
+  apply_region
   i=0
   while [ $i -lt 6 ]; do
     sleep 2
@@ -99,15 +126,28 @@ if [ -n "${P_MCC:-}" ]; then
     apply_profile
     i=$((i + 1))
   done
-  [ -n "${P_TZ:-}" ] && $R -n persist.sys.timezone "$P_TZ" 2>/dev/null
 
-  # 守护：telephony 在飞行模式 / 信号变化后会把 gsm.* 刷回模拟器默认(311740)，这里定期纠正
+  # 守护：telephony 在飞行模式 / 信号变化后会把 gsm.* 刷回模拟器默认，这里定期纠正；
+  # 同时守住 locale / timezone / Wi-Fi 国家码等区域信号。
   while true; do
     sleep 20
     if [ "$(getprop gsm.operator.numeric)" != "$NUM" ] || \
        [ "$(getprop gsm.sim.operator.numeric)" != "$NUM" ] || \
-       [ "$(getprop gsm.operator.alpha)" != "$P_ALPHA" ]; then
+       [ "$(getprop gsm.operator.alpha)" != "$P_ALPHA" ] || \
+       [ "$(getprop gsm.operator.iso-country)" != "$P_ISO" ]; then
       apply_profile
+    fi
+    if [ "$(getprop persist.sys.locale)" != "$P_LOCALE" ] || \
+       [ "$(getprop persist.sys.timezone)" != "$P_TZ" ] || \
+       [ "$(getprop persist.sys.wifi.country_code)" != "$P_COUNTRY" ]; then
+      apply_region
+    fi
+    WIFI_CC="$(cmd wifi get-country-code 2>/dev/null)"
+    if [ -n "$WIFI_CC" ]; then
+      case "$WIFI_CC" in
+        *"= $P_COUNTRY"*) ;;
+        *) cmd wifi force-country-code enabled "$P_COUNTRY" >/dev/null 2>&1 ;;
+      esac
     fi
     if [ -n "$BASEBAND" ] && [ "$(getprop gsm.version.baseband)" != "$BASEBAND" ]; then
       $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null

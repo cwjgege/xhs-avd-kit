@@ -9,9 +9,9 @@
         </EF>
         <EF name="EF_ICCID" id="2FE2" structure="transparent">
             <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,62178202412183022FE28A01058B032F06038002000A880110</SIMIO>
-            <SIMIO cmd="B0" p1="0" p2="0" p3="A" data="">144,0,98683081462002318379</SIMIO>
+            <SIMIO cmd="B0" p1="0" p2="0" p3="A" data="">144,0,98106220436587092123</SIMIO>
             <!-- Special ATC to read ICCID from modem cache -->
-            <CCID>89860318640220133897</CCID>
+            <CCID>89012602345678901232</CCID>
         </EF>
         <EF name="EF_PL" id="2F05" structure="transparent">
             <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,62178202412183022F058A01058B032F060280020004880128</SIMIO>
@@ -78,7 +78,7 @@
             </EF>
             <EF name="EF_MSISDN" id="6F40" structure="linear fixed">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,621982054221001C0283026F408A01058B036F0605800200388800</SIMIO>
-                <SIMIO cmd="B2" p1="1" p2="4" p3="1C" data="">144,0,000000000000000000000000000007915155214365F7FFFFFFFFFFFF</SIMIO>
+                <SIMIO cmd="B2" p1="1" p2="4" p3="1C" data="">144,0,000000000000000000000000000007912120550521F3FFFFFFFFFFFF</SIMIO>
             </EF>
             <EF name="EF_MBI" id="6FC9" structure="linear fixed">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,62198205422100050183026FC98A01058B036F0602800200058800</SIMIO>
@@ -86,7 +86,7 @@
             </EF>
             <EF name="EF_MBDN" id="6FC7" structure="linear fixed">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,621982054221001C0283026F408A01058B036F06058002003E8800</SIMIO>
-                <SIMIO cmd="B2" p1="1" p2="4" p3="1C" data="">144,0,FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF07915155674523F1FFFFFFFFFFFF</SIMIO>
+                <SIMIO cmd="B2" p1="1" p2="4" p3="1C" data="">144,0,FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF07912120550521F4FFFFFFFFFFFF</SIMIO>
             </EF>
             <EF name="EF_AD" id="6FAD" structure="transparent">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,62178202412183026FAD8A01058B036F060180020004880118</SIMIO>
@@ -101,7 +101,7 @@
             </EF>
             <EF name="EF_FPLMN" id="6F7B" structure="transparent">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,621C8202412183026F7BA5038001718A01058B036F06038002001E880168</SIMIO>
-                <SIMIO cmd="B0" p1="0" p2="0" p3="1E" data="">144,0,64F00064F02064F04064F07064F080FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF</SIMIO>
+                <SIMIO cmd="B0" p1="0" p2="0" p3="1E" data="">144,0,132006131006132000132001132002FFFFFFFFFFFFFFFFFFFFFFFFFFFFFF</SIMIO>
             </EF>
             <EF name="EF_FDN" id="6F3B" structure="linear fixed">
                 <SIMIO cmd="C0" p1="0" p2="0" p3="F" data="">144,0,621982054221001C0A83026F3B8A01058B036F0605800201188800</SIMIO>

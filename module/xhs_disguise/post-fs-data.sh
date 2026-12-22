@@ -142,6 +142,49 @@ while IFS= read -r line || [ -n "$line" ]; do
   rp "$k" "$v"
 done < "$PROP"
 
+# ---- 区域 / 语言 / 时区 / 运营商（按 profile 在 zygote 启动前写入，首启即生效）----
+# 美区 profile 会把设备里可被软件识别的区域信号全部切成美国，中国区同理切成中国。
+PROFILE="$(getprop ro.boot.qemu.profile)"
+case "$PROFILE" in
+  cn_xhs)
+    R_MCC=460; R_MNC=00; R_ISO=cn; R_ALPHA="中国移动"
+    R_LOCALE=zh-CN; R_LANG=zh; R_COUNTRY=CN; R_TZ=Asia/Shanghai ;;
+  us_tiktok)
+    R_MCC=310; R_MNC=260; R_ISO=us; R_ALPHA="T-Mobile"
+    R_LOCALE=en-US; R_LANG=en; R_COUNTRY=US; R_TZ=America/Los_Angeles ;;
+esac
+if [ -n "${R_MCC:-}" ]; then
+  R_NUM="$R_MCC$R_MNC"
+  rp persist.sys.locale "$R_LOCALE"
+  rp persist.sys.language "$R_LANG"
+  rp persist.sys.country "$R_COUNTRY"
+  rp ro.product.locale "$R_LOCALE"
+  rp ro.product.locale.language "$R_LANG"
+  rp ro.product.locale.region "$R_COUNTRY"
+  rp persist.sys.timezone "$R_TZ"
+  rp persist.sys.wifi.country_code "$R_COUNTRY"
+  rp gsm.sim.operator.numeric "$R_NUM"
+  rp gsm.sim.operator.alpha "$R_ALPHA"
+  rp gsm.sim.operator.iso-country "$R_ISO"
+  rp gsm.operator.numeric "$R_NUM"
+  rp gsm.operator.alpha "$R_ALPHA"
+  rp gsm.operator.iso-country "$R_ISO"
+  rp debug.tracing.mcc "$R_MCC"
+  rp debug.tracing.mnc "$R_MNC"
+  case "$BRAND" in
+    google)
+      rp ro.boot.hardware.coo "$R_COUNTRY" ;;
+    Xiaomi|Redmi|POCO)
+      if [ "$R_COUNTRY" = CN ]; then rp ro.miui.region CN; else rp ro.miui.region Global; fi ;;
+    samsung)
+      if [ "$R_COUNTRY" = CN ]; then
+        rp ro.csc.country_code CHN; rp ro.csc.countryiso_code CN; rp ro.csc.sales_code CHC
+      else
+        rp ro.csc.country_code USA; rp ro.csc.countryiso_code US; rp ro.csc.sales_code XAA
+      fi ;;
+  esac
+fi
+
 # 记录机型 baseband，service.sh 在框架/RIL 启动后会再纠正一次（gsm.version.baseband 会被写回 1.0.0.0）
 BASEBAND="$(field gsm.version.baseband)"
 [ -n "$BASEBAND" ] && printf '%s\n' "$BASEBAND" > "$MODDIR/.baseband"

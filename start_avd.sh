@@ -111,7 +111,7 @@ NEW_AID=$(openssl rand -hex 8)
 if [ -n "$TZ_VAL" ]; then
   "$ADB" -s "$SER" shell "/debug_ramdisk/su -c 'setprop persist.sys.timezone $TZ_VAL'" >/dev/null 2>&1 || true
 fi
-# 语言（写 persist.sys.locale，下次重启生效）
+# 语言（模块 post-fs-data 首启前已写好，这里仅兜底）
 if [ -n "$LOCALE_VAL" ]; then
   cur_loc=$("$ADB" -s "$SER" shell getprop persist.sys.locale 2>/dev/null | tr -d '\r' || true)
   if [ "$cur_loc" != "$LOCALE_VAL" ]; then
