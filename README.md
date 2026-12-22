@@ -3,7 +3,7 @@
 macOS 上批量创建「已 root / 可伪装多种机型 / 可切换 SIM 运营商」Android 模拟器（AVD）的小工具集。
 
 核心思路：**母版 AVD 克隆 + profile**。母版里已经装好 Magisk / Zygisk Next / Zygisk Assistant / `xhs_disguise` 模块
-（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname）；`create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）；
+（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名）；`create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）；
 `start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块 `service.sh` 在开机后把
 `gsm.*` / 时区等属性设成对应地区并持续守护。
 
@@ -24,7 +24,7 @@ module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
   devices/*.prop         9 套 Android 15 机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、
                          三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI）
   post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理
-  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname
+  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname/蓝牙名
 ```
 
 ## 前置条件

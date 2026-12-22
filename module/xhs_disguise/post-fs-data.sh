@@ -161,6 +161,9 @@ for i in eth0 wlan0; do
   [ -e "/sys/class/net/$i" ] && /system/bin/ip link set dev "$i" address "$MAC" 2>/dev/null
 done
 rp net.hostname "android-${B}"
+MODEL="$(getprop ro.product.model)"
+BT_SUFFIX="$(printf '%s' "${B#${B%????}}" | tr 'a-f' 'A-F')"
+rp bluetooth.device.default_name "${MODEL:-Android}-${BT_SUFFIX}"
 
 # ---- 隐藏 /system/xbin/su（emulator 镜像里的 su 会露馅）----
 umount /system/xbin 2>/dev/null
