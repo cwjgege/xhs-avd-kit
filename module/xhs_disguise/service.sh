@@ -1,5 +1,8 @@
 #!/system/bin/sh
 
+MODDIR="${0%/*}"
+[ -d "$MODDIR/devices" ] || MODDIR=/data/adb/modules/xhs_disguise
+
 # ---- 网络指纹：按 serialno 派生每台克隆唯一的 MAC / hostname（尽早执行）----
 SER="$(getprop ro.serialno)"
 HEX="$(printf '%s' "$SER" | tr -d -c '0-9A-Fa-f' | tr 'A-F' 'a-f')"
@@ -48,6 +51,13 @@ $R -d init.svc.ranchu-net 2>/dev/null
 $R -d init.svc.ranchu-setup 2>/dev/null
 $R -d init.svc.goldfish-logcat 2>/dev/null
 $R -d init.svc.android-hardware-media-c2-goldfish-hal-1-0 2>/dev/null
+
+# ---- baseband：post-fs-data 设过，但框架/RIL 启动后会写回 1.0.0.0，这里再纠正 ----
+BASEBAND="$(cat "$MODDIR/.baseband" 2>/dev/null)"
+if [ -n "$BASEBAND" ]; then
+  $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null
+  $R -n gsm.version.baseband1 "$BASEBAND" 2>/dev/null
+fi
 
 # ---- 每台克隆唯一的 hostname（post-fs-data 里已设过一次，这里防止 init/网络服务覆盖）----
 SER="$(getprop ro.serialno)"
@@ -98,6 +108,10 @@ if [ -n "${P_MCC:-}" ]; then
        [ "$(getprop gsm.sim.operator.numeric)" != "$NUM" ] || \
        [ "$(getprop gsm.operator.alpha)" != "$P_ALPHA" ]; then
       apply_profile
+    fi
+    if [ -n "$BASEBAND" ] && [ "$(getprop gsm.version.baseband)" != "$BASEBAND" ]; then
+      $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null
+      $R -n gsm.version.baseband1 "$BASEBAND" 2>/dev/null
     fi
   done
 fi

@@ -142,6 +142,10 @@ while IFS= read -r line || [ -n "$line" ]; do
   rp "$k" "$v"
 done < "$PROP"
 
+# 记录机型 baseband，service.sh 在框架/RIL 启动后会再纠正一次（gsm.version.baseband 会被写回 1.0.0.0）
+BASEBAND="$(field gsm.version.baseband)"
+[ -n "$BASEBAND" ] && printf '%s\n' "$BASEBAND" > "$MODDIR/.baseband"
+
 # ---- 网络指纹：按 serialno 派生每台克隆唯一的 MAC / hostname ----
 SER="$(getprop ro.serialno)"
 HEX="$(printf '%s' "$SER" | tr -d -c '0-9A-Fa-f' | tr 'A-F' 'a-f')"
@@ -170,9 +174,66 @@ MODEL="$(getprop ro.product.model)"
 BT_SUFFIX="$(printf '%s' "${B#${B%????}}" | tr 'a-f' 'A-F')"
 rp bluetooth.device.default_name "${MODEL:-Android}-${BT_SUFFIX}"
 
+# ---- NFC：模拟器无 NFC 控制器，仅做属性/特性伪装（feature XML 由模块 system/ 覆盖）----
+rp ro.hardware.nfc_nci nxp
+
 # ---- 隐藏 /system/xbin/su（emulator 镜像里的 su 会露馅）----
 umount /system/xbin 2>/dev/null
 mount -t tmpfs tmpfs /system/xbin
+
+
+# ---- 每台克隆唯一的 IMEI（按 serialno 派生，补丁 RIL 库内嵌的立即数常量）----
+# libril-modem-lib.so 的 RefRadioModem::getImei 把 15 位 IMEI 编成了 8 条立即数指令，
+# 这里把库复制一份、改写这 8 条指令为 serial 派生的 IMEI（带 Luhn 校验）再 bind 覆盖。
+IMEI="$(awk -v serial="$(getprop ro.serialno)" 'BEGIN{
+  s=tolower(serial); d="35";
+  for(i=3;i<=length(s)&&length(d)<14;i++){
+    idx=index("0123456789abcdef",substr(s,i,1))-1;
+    if(idx>=0) d=d (idx%10);
+  }
+  if(length(d)!=14) exit;
+  sum=0;
+  for(i=1;i<=14;i++){ v=substr(d,i,1)+0; if(i%2==1){ v*=2; if(v>9)v-=9 } sum+=v }
+  print d ((10-sum%10)%10);
+}')"
+read4() { od -An -tu1 -j "$2" -N 4 "$1" 2>/dev/null | { read a b c d; echo $((a+b*256+c*65536+d*16777216)); }; }
+write4() {
+  local v=$1 off=$2 file=$3
+  local b0=$((v&255)) b1=$(((v>>8)&255)) b2=$(((v>>16)&255)) b3=$(((v>>24)&255))
+  printf "\\$(printf '%03o' $b0)\\$(printf '%03o' $b1)\\$(printf '%03o' $b2)\\$(printf '%03o' $b3)" |
+    dd of="$file" bs=1 seek="$off" conv=notrunc 2>/dev/null
+}
+patch_ril_imei() {
+  local src=/vendor/lib64/libril-modem-lib.so dst=/data/adb/modules/xhs_disguise/libril-modem-lib.patched.so
+  [ -f "$src" ] && [ -n "$IMEI" ] || return 0
+  cp "$src" "$dst" 2>/dev/null || return 0
+  local offs="0x3d5a4 0x3d5a8 0x3d5b8 0x3d5bc 0x3d60c 0x3d610 0x3d618 0x3d620"
+  local olds="0x5286c708 0x72a686e8 0x52860688 0x72a60608 0xd2864648 0xf2a68608 0xf2c626e8 0xf2e72728"
+  local off expect
+  # 指令签名不匹配（系统库版本变了）就放弃，避免改坏 RIL
+  set -- $olds
+  for off in $offs; do
+    expect=$1; shift
+    [ "$(read4 "$dst" "$((off))")" = "$((expect))" ] || { rm -f "$dst"; return 0; }
+  done
+  # 15 位 IMEI → 8 个 16 位立即数字符对
+  local imms
+  imms="$(awk -v s="$IMEI" 'BEGIN{
+    for(i=1;i<=15;i++) c[i]=substr(s,i,1)+48;
+    printf "%d %d %d %d %d %d %d %d\n", c[1]+c[2]*256, c[3]+c[4]*256, c[4]+c[5]*256, c[6]+c[7]*256,
+      c[8]+c[9]*256, c[10]+c[11]*256, c[12]+c[13]*256, c[14]+c[15]*256;
+  }')"
+  local imm old
+  set -- $imms
+  for off in $offs; do
+    imm=$1; shift
+    old=$(read4 "$dst" "$((off))")
+    write4 $(( (old & ~(65535<<5)) | ((imm & 65535)<<5) )) "$((off))" "$dst" || { rm -f "$dst"; return 0; }
+  done
+  chcon u:object_r:vendor_file:s0 "$dst" 2>/dev/null
+  mount --bind "$dst" "$src" 2>/dev/null
+}
+patch_ril_imei
 
 # 设备选择标记已在上面读取并应用，删除避免留 qemu 痕迹
 del ro.boot.qemu.device

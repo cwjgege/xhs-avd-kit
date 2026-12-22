@@ -34,3 +34,4 @@ ro.boot.hardware.platform=parrot
 ro.boot.hardware.sku=2312DRA50G
 ro.boot.product.hardware.sku=2312DRA50G
 ro.bootloader=unknown
+gsm.version.baseband=MPSS.DE.2.0-00011-SM7435-2

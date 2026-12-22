@@ -32,4 +32,4 @@ ro.boot.hardware.revision=MP1.0
 ro.boot.hardware.color=BLK
 ro.boot.hardware.coo=CN
 ro.bootloader=zumapro-15.2-12878710
-gsm.version.baseband=g5400g-000000-241010-B-1111111
+gsm.version.baseband=g5400g-000000-241010-B-0947306

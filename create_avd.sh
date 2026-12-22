@@ -68,7 +68,7 @@ fi
 rm -rf "$NEW/snapshots" "$NEW/tmpAdbCmds"
 rm -f "$NEW/hardware-qemu.ini" "$NEW/hardware-qemu.ini.lock" "$NEW/multiinstance.lock" \
       "$NEW/bootcompleted.ini" "$NEW/read-snapshot.txt" "$NEW/emu-launch-params.txt" \
-      "$NEW/emulator-user.ini" "$NEW/.provisioned"
+      "$NEW/emulator-user.ini" "$NEW/.provisioned" "$NEW/netsim.ini"
 
 # config.ini / .ini
 sed -i '' -e "s/${TEMPLATE}/${NAME}/g" "$NEW/config.ini" 2>/dev/null || true
@@ -128,6 +128,48 @@ echo "[create] device=$DEVICE"
 
 # ---- profile 写进 AVD 目录（start_avd.sh 会读它），并生成唯一 serial ----
 cp "$KIT_DIR/profiles/$PROFILE.env" "$NEW/profile.env"
+
+# ---- 每台克隆唯一的默认 GPS 坐标（城市圈内随机偏移）与蓝牙 MAC ----
+# GPS_LAT/GPS_LON 写进 profile.env，之后可随时手动改；蓝牙 MAC 写 netsim.ini
+# （netsimd 以大步序读取、Android 显示时字节序相反，所以这里反序写入）
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$NEW/profile.env" "$PROFILE" "$NEW/netsim.ini" <<'GEOJSON'
+import math, random, re, sys
+path, profile, netsim = sys.argv[1:4]
+fields = {}
+for line in open(path, encoding='utf-8'):
+    m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', line.strip())
+    if m:
+        fields[m.group(1)] = m.group(2).strip()
+centers = {'cn_xhs': (31.2304, 121.4737, 6.0), 'us_tiktok': (34.0522, -118.2437, 10.0)}
+def num(key):
+    try:
+        return float(fields.get(key, ''))
+    except ValueError:
+        return None
+lat, lon, radius = num('GPS_CENTER_LAT'), num('GPS_CENTER_LON'), num('GPS_RADIUS_KM')
+if lat is None or lon is None:
+    fallback = centers.get(profile)
+    if not fallback:
+        sys.exit(0)
+    lat, lon = fallback[0], fallback[1]
+    if radius is None:
+        radius = fallback[2]
+radius = max(0.1, min(radius if radius is not None else 8.0, 100.0))
+angle = random.random() * math.pi * 2
+distance = radius * math.sqrt(random.random())
+north = distance / 111.32 * math.sin(angle)
+east = distance / (111.32 * math.cos(math.radians(lat))) * math.cos(angle)
+glat, glon = round(lat + north, 6), round(lon + east, 6)
+mac = bytearray(random.getrandbits(8) for _ in range(6))
+mac[0] = (mac[0] & 0xfe) | 0x02
+bt = ':'.join('%02X' % b for b in mac)
+open(netsim, 'w', encoding='utf-8').write(
+    'bluetooth.address = ' + ':'.join('%02X' % b for b in reversed(mac)) + '\n')
+with open(path, 'a', encoding='utf-8') as f:
+    f.write('GPS_LAT=%s\nGPS_LON=%s\nBLUETOOTH_MAC=%s\n' % (glat, glon, bt))
+GEOJSON
+fi
 echo "DEVICE_ID=$DEVICE" >> "$NEW/profile.env"
 echo "SERIAL=26$(openssl rand -hex 6 | tr 'a-f' 'A-F')" >> "$NEW/profile.env"
 

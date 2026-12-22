@@ -34,3 +34,4 @@ ro.boot.hardware.platform=pineapple
 ro.boot.hardware.sku=XQ-EC54
 ro.boot.product.hardware.sku=XQ-EC54
 ro.bootloader=unknown
+gsm.version.baseband=MPSS.DE.6.0-00013-SM8650-1

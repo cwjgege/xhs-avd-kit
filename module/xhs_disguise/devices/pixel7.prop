@@ -32,4 +32,4 @@ ro.boot.hardware.revision=MP1.0
 ro.boot.hardware.color=BLK
 ro.boot.hardware.coo=CN
 ro.bootloader=cloudripper-15.2-12878710
-gsm.version.baseband=g5300g-000000-230610-B-1111111
+gsm.version.baseband=g5300g-000000-230610-B-0817425

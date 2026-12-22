@@ -33,7 +33,7 @@ done
 AVD_DIR="$AVD_HOME/$NAME.avd"
 [ -d "$AVD_DIR" ] || { echo "AVD not found: $NAME" >&2; exit 1; }
 
-PROFILE_ID="" SIM_NUM="" TZ_VAL="" LOCALE_VAL="" SERIAL="" DEVICE_ID=""
+PROFILE_ID="" SIM_NUM="" TZ_VAL="" LOCALE_VAL="" SERIAL="" DEVICE_ID="" GPS_LAT="" GPS_LON=""
 if [ -f "$AVD_DIR/profile.env" ]; then
   # shellcheck disable=SC1091
   . "$AVD_DIR/profile.env"
@@ -54,11 +54,30 @@ ARGS=(-avd "$NAME" -port "$PORT" -no-snapshot -no-boot-anim
 [ -n "$DEVICE_ID" ] && ARGS+=(-append-userspace-opt "androidboot.qemu.device=$DEVICE_ID")
 [ "$HEADLESS" = 1 ] && ARGS+=(-no-window)
 
+# 启动完成后把 profile.env 里的默认 GPS 坐标灌进模拟器（每次启动都覆盖，
+# 改 profile.env 的 GPS_LAT/GPS_LON 即可自定义位置，重启生效）
+apply_gps_bg() {
+  [ -n "$GPS_LAT" ] && [ -n "$GPS_LON" ] || return 0
+  (
+    SER="emulator-$PORT"
+    "$ADB" -s "$SER" wait-for-device >/dev/null 2>&1 || exit 0
+    for _ in $(seq 1 80); do
+      b=$("$ADB" -s "$SER" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+      [ "$b" = "1" ] && break
+      sleep 3
+    done
+    sleep 2
+    "$ADB" -s "$SER" emu geo fix "$GPS_LON" "$GPS_LAT" >/dev/null 2>&1 || true
+  ) &
+}
+
 if [ "$FG" = 1 ]; then
+  apply_gps_bg
   exec "$EMU" "${ARGS[@]}" "$@"
 fi
 
 nohup "$EMU" "${ARGS[@]}" "$@" > "$AVD_DIR/emulator.log" 2>&1 &
+apply_gps_bg
 echo $! > "$AVD_DIR/emulator.pid"
 echo "[start] $NAME (port=$PORT, profile=${PROFILE_ID:-none}) pid=$(cat "$AVD_DIR/emulator.pid")"
 

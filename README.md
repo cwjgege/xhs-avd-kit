@@ -3,9 +3,10 @@
 macOS 上批量创建「已 root / 可伪装多种机型 / 可切换 SIM 运营商」Android 模拟器（AVD）的小工具集。
 
 核心思路：**母版 AVD 克隆 + profile**。母版里已经装好 Magisk / Zygisk Next / Zygisk Assistant / `xhs_disguise` 模块
-（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名）；`create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）；
+（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名/IMEI/基带/NFC 特性 + 随机默认 GPS 坐标）；
+`create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）、随机 GPS 坐标与蓝牙 MAC；
 `start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块 `service.sh` 在开机后把
-`gsm.*` / 时区等属性设成对应地区并持续守护。
+`gsm.*` / 时区等属性设成对应地区并持续守护，启动后注入默认 GPS 坐标。
 
 ## 目录结构
 
@@ -23,8 +24,9 @@ module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
   module.prop
   devices/*.prop         9 套 Android 15 机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、
                          三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI）
-  post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理
-  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname/蓝牙名
+  post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理 + 按 serial 派生 IMEI 并补丁 RIL 库 + NFC 属性
+  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname/蓝牙名 + 纠正 baseband
+  system/etc/permissions/  NFC 特性 XML（android.hardware.nfc*.xml，Magisk 覆盖 /system）
 ```
 
 ## 前置条件
@@ -72,10 +74,17 @@ SIM_ISO=cn
 SIM_ALPHA=中国移动
 LOCALE=zh-CN
 TZ=Asia/Shanghai
+GPS_CENTER_LAT=31.2304  默认 GPS 中心纬度（克隆时在附近随机取点）
+GPS_CENTER_LON=121.4737 默认 GPS 中心经度
+# GPS_RADIUS_KM=6       可选，随机半径（km），默认中国 6 / 美区 10
 ```
 
 `create_avd.sh` 每次克隆会重新随机生成 SIM 的 IMSI（保留 MCC+MNC 前缀）与 ICCID（保留前 8 位并重算
-Luhn 校验位），并把创建时选定的机型写入 `profile.env` 的 `DEVICE_ID`（创建后不可改）。
+Luhn 校验位），把创建时选定的机型写入 `profile.env` 的 `DEVICE_ID`（创建后不可改），并写入：
+
+- `GPS_LAT` / `GPS_LON`：在 profile 中心（`GPS_CENTER_LAT/LON`）的城市圈内随机取点（可随时手动修改，下次启动生效）
+- `BLUETOOTH_MAC`：该机蓝牙 MAC（同时写入 AVD 目录的 `netsim.ini`；netsimd 读取时字节序反转，guest 里显示的就是这里的值）
+- `SERIAL=26<12位十六进制>`：该机序列号（模块据此派生 IMEI / Wi-Fi MAC / hostname / 蓝牙名）
 
 新增地区：复制一个 `.env` → 准备 `sim/<SIM_ID>.icc.xml`（改 `<CIMI>` 的 IMSI；MNC 为 2 位时还要把
 EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
@@ -88,7 +97,8 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
    - `cp -c -R` 克隆 `~/.android/avd/<template>.avd`（APFS 写时复制，秒级）
    - 重写 `<name>.ini`、清理 `hardware-qemu.ini` / 快照 / 锁文件（避免带上母版瞬时状态）
    - 覆盖 `modem_simulator/iccprofile_for_sim0.xml`（SIM/IMSI）和 `numeric_operator.xml`
-   - 写 `<name>.avd/profile.env` + 随机 `SERIAL=`（避免克隆机 serial 相同）
+   - 写 `<name>.avd/profile.env`（含随机 `GPS_LAT/GPS_LON`、`BLUETOOTH_MAC`、`SERIAL=`）
+   - 写 `<name>.avd/netsim.ini` 的 `bluetooth.address`（反序写入，guest 看到的是 `BLUETOOTH_MAC`）
 2. **start_avd.sh**
    - `emulator -avd <name> -port <port> ...`，并追加
      `-append-userspace-opt androidboot.qemu.profile=<PROFILE_ID>`（guest 里是 `ro.boot.qemu.profile`）
@@ -96,11 +106,31 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
      numeric、alpha、iso-country、`debug.tracing.mcc/mnc`）和 `persist.sys.timezone`
    - **守护循环**：telephony 在飞行模式/信号事件后会把 `gsm.*` 刷回模拟器默认值（`311740` /
      `Android Virtual Operator`），service.sh 每 20 秒检查一次并重新写回 profile 的值
+   - 开机完成后读 `profile.env` 的 `GPS_LAT/GPS_LON`，通过 `adb emu geo fix <lon> <lat>` 注入（每次启动都执行）
    - 首次启动（没有 `.provisioned`）还会：`settings put secure android_id <random>`、
      `setprop persist.sys.locale`（重启后生效）、`pm clear com.xingin.xhs`
 3. 因为 profile 参数每次启动都带，**重启后配置不变**。
+4. 模块 `post-fs-data.sh` / `service.sh` 还会做设备标识随机化：
+
+| 标识 | 生成方式 | 说明 |
+|---|---|---|
+| SIM IMSI/ICCID | 克隆时随机（保留运营商前缀 / 前 8 位）+ Luhn | `create_avd.sh` 与工作台 `cloneTemplate` 都有 |
+| 序列号 | `26` + 12 位随机十六进制 | 写 `profile.env`，作为其他派生值的种子 |
+| IMEI | `35` + serial 中 12 位十六进制映射成数字 + Luhn | `post-fs-data.sh` 改 guest `/vendor/lib64/libril-modem-lib.so` 里 `getImei` 的 8 条立即数指令，再把副本 `bind` 到原位（SELinux `vendor_file`）；底包不匹配时自动跳过 |
+| 蓝牙 MAC | `netsim.ini` 随机单播/本地管理地址 | `netsimd` 按大端读、Android 反序显示，脚本已反序写入；guest `settings get secure bluetooth_address` 即 `BLUETOOTH_MAC` |
+| eth0 / wlan0 MAC、hostname、蓝牙名 | 由 serial 派生 | `post-fs-data.sh` + `service.sh` |
+| 基带 | 机型档案 `gsm.version.baseband` | 4 套缺失档案已补（小米 14 / Redmi Note 13 Pro / Xperia 1 V / 1 VI），Pixel 7/8/9 的 `-1111111` 占位后缀已换掉；框架启动后会写回 `1.0.0.0`，`service.sh` 在 boot 后及守护循环里再纠正 |
+| GPS | `profile.env` 的 `GPS_LAT/GPS_LON` | 每次 `start_avd.sh` / 工作台启动后 `adb emu geo fix`；可手改 |
+| NFC | Magisk 覆盖 `android.hardware.nfc*.xml` + `ro.hardware.nfc_nci=nxp` | 无 NFC 控制器：`pm list features` 能看到 NFC 特性，但 `NfcAdapter` 仍为 null，无真实读卡能力 |
 
 ## 已验证 (2026-12)
+
+- 设备标识（`serialno=26AABBCCDDEEFF` 的测试机）：`getDeviceId` / `getImeiForSlot` = `350011223344553`
+  （由 serial 派生、Luhn 校验合法）；`gsm.version.baseband` = 档案里的 `MPSS.DE.6.0-00013-SM8650-1`；
+  `ro.hardware.nfc_nci=nxp`，`pm list features` 含 `android.hardware.nfc` / `.hce` / `.hcef`；
+  `adb emu geo fix` 返回 `OK`。
+- 蓝牙 MAC：`netsim.ini` 写 `bluetooth.address = 12:34:56:78:9A:BC` 时，guest
+  `settings get secure bluetooth_address` = `BC:9A:78:56:34:12`（确认字节序相反，克隆脚本已按反序写）。
 
 - `cn_xhs` 克隆机（t_cn）启动后：
   `gsm.operator.numeric=46000`、`gsm.operator.alpha=中国移动`、`gsm.operator.iso-country=cn`、
@@ -121,6 +151,11 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 - **快照**：默认 `-no-snapshot`，避免 quickboot 快照带上旧属性/旧 build prop。
 - **多开资源**：每台默认 2G RAM / 4 核；多开建议 `--ram 1536M --cores 2`。
 - **locale**：`setprop persist.sys.locale` 只在下次重启生效（首次 provision 会提示）。
+- **IMEI** 依赖当前 Android 15 模板里 `/vendor/lib64/libril-modem-lib.so` 的 8 条指令字签名；系统库一变，
+  `post-fs-data.sh` 会检测失败并保持原厂值（`867400022047199`），需要按新反汇编更新偏移。
+- **NFC** 只有特性/属性伪装，没有 NfcService/HAL，`NfcAdapter` 为 null；部分 App/GMS 可能打印 warning 日志。
+- **GPS** 仅在模拟器层注入（`emu geo fix`），不是真实 GNSS；每次启动以 `profile.env` 为准。
+- **蓝牙 MAC** 只改 controller 地址（guest 蓝牙服务读取的值），底层仍走 emulator 的 netsim 模拟射频。
 - 模拟器 `-prop` 只接受 `qemu.*` 开头且实测没落到属性；用 `-append-userspace-opt androidboot.qemu.profile=` 才稳。
 
 ## 环境变量覆盖
@@ -137,10 +172,10 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
 - GitHub 单资产上限 2 GiB，母版拆成两片（应用会自动下载、合并并校验完整 sha256）：
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar.001
-    - 1500000000 bytes，sha256 `082de04e107f73283abdc58dcd71e7300edc5bcb5f8d4274545083a030fd61cd`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar.002
-    - 930172672 bytes，sha256 `b6a3c8ea069b676dd6e78325a1e7c36e6c2fd2339949dab75c27b188fd4f9d7d`
-- 合并后：2430172672 bytes，sha256 `d45f9bd1656968ad63d9ecf2b6df5dacb72622e7086f5c029f987bbf7ab52795`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v3/rooted_xhs_template.tar.001
+    - 1500000000 bytes，sha256 `fe1de139ac17770a2472e18a8f708d604c919fa622723ffaf0be504011f17976`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v3/rooted_xhs_template.tar.002
+    - 1008364288 bytes，sha256 `c2563c297def49e8d03bf9992e513cc7805af1d8d31ec916218a4bdc0af0e19d`
+- 合并后：2508364288 bytes，sha256 `6551cf2619ffc2e90b06f5ec416656142b6e4384799d06984a55af9b43d513f2`
 - 手动合并：`cat rooted_xhs_template.tar.001 rooted_xhs_template.tar.002 > rooted_xhs_template.tar`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
