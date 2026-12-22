@@ -96,7 +96,6 @@ del ro.hardware.power
 for k in \
   ro.boot.qemu.skin \
   ro.boot.qemu.vsync \
-  ro.boot.qemu.virtiowifi \
   ro.boot.qemu.camera_hq_edge_processing \
   ro.boot.qemu.camera_protocol_ver \
   ro.boot.qemu.cpuvulkan.version \
@@ -156,9 +155,15 @@ M1="${B1%????????}"; B2="${B1#??}"
 M2="${B2%??????}"; B3="${B2#??}"
 M3="${B3%????}"; B4="${B3#??}"
 M4="${B4%??}"; M5="${B4#??}"
-MAC="02:$M0:$M1:$M2:$M3:$M4"
+MAC_ETH="02:$M0:$M1:$M2:$M3:$M4"
+MAC_WLAN="06:$M0:$M1:$M2:$M3:$M4"
 for i in eth0 wlan0; do
-  [ -e "/sys/class/net/$i" ] && /system/bin/ip link set dev "$i" address "$MAC" 2>/dev/null
+  [ -e "/sys/class/net/$i" ] || continue
+  case "$i" in
+    wlan0) M="$MAC_WLAN" ;;
+    *) M="$MAC_ETH" ;;
+  esac
+  /system/bin/ip link set dev "$i" address "$M" 2>/dev/null
 done
 rp net.hostname "android-${B}"
 MODEL="$(getprop ro.product.model)"

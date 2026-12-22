@@ -11,6 +11,7 @@ ro.soc.manufacturer=Samsung
 ro.build.fingerprint=samsung/e1qxxx/e1q:15/AP3A.240905.015.A2/S921BXXS7BYEB:user/release-keys
 ro.product.build.fingerprint=samsung/e1qxxx/qssi_64:15/AP3A.240905.015.A2/S921BXXS7BYEB:user/release-keys
 ro.system.build.fingerprint=samsung/e1qxxx/qssi_64:15/AP3A.240905.015.A2/S921BXXS7BYEB:user/release-keys
+ro.system_ext.build.fingerprint=samsung/e1qxxx/qssi_64:15/AP3A.240905.015.A2/S921BXXS7BYEB:user/release-keys
 ro.build.id=AP3A.240905.015.A2
 ro.build.version.incremental=S921BXXS7BYEB
 ro.build.description=e1qxxx-user 15 AP3A.240905.015.A2 S921BXXS7BYEB release-keys

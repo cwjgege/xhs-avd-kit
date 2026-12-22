@@ -13,17 +13,29 @@ M1="${B1%????????}"; B2="${B1#??}"
 M2="${B2%??????}"; B3="${B2#??}"
 M3="${B3%????}"; B4="${B3#??}"
 M4="${B4%??}"; M5="${B4#??}"
-MAC="02:$M0:$M1:$M2:$M3:$M4"
+MAC_ETH="02:$M0:$M1:$M2:$M3:$M4"
+MAC_WLAN="06:$M0:$M1:$M2:$M3:$M4"
 for i in eth0 wlan0; do
-  [ -e "/sys/class/net/$i" ] && /system/bin/ip link set dev "$i" address "$MAC" 2>/dev/null
+  [ -e "/sys/class/net/$i" ] || continue
+  case "$i" in
+    wlan0) M="$MAC_WLAN" ;;
+    *) M="$MAC_ETH" ;;
+  esac
+  /system/bin/ip link set dev "$i" address "$M" 2>/dev/null
 done
 # 启动完成后再删 qemu/goldfish 属性（init 启动服务时会重新写入这些 init.svc.*）
 R=/debug_ramdisk/resetprop
 [ -x "$R" ] || R=/data/adb/magisk/resetprop
+# 读取宿主机的 region/carrier profile 后立刻删除该 qemu 标记（工作台只依赖 avd_name）
+PROFILE="$(getprop ro.boot.qemu.profile)"
+[ -z "$PROFILE" ] && PROFILE="$(getprop qemu.profile)"
+[ -z "$PROFILE" ] && PROFILE="$(getprop profile)"
+[ -z "$PROFILE" ] && PROFILE="$(getprop ro.boot.profile)"
+$R -d ro.boot.qemu.profile 2>/dev/null
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
 sleep 5
 for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \
-         ro.boot.qemu.adb.pubkey ro.boot.logcat ro.boot.debug.hwui.renderer \
+         ro.boot.qemu.adb.pubkey ro.boot.qemu.virtiowifi ro.boot.logcat ro.boot.debug.hwui.renderer \
          ro.boot.dalvik.vm.heapsize ro.boot.opengles.version \
          vendor.qemu.vport.bluetooth vendor.qemu.vport.modem; do
   $R -d "$p" 2>/dev/null
@@ -49,10 +61,6 @@ $R -n net.hostname "android-${B}" 2>/dev/null
 
 # ---- region / carrier profile -------------------------------------------
 # 由宿主机 start_avd.sh 通过 -append-userspace-opt androidboot.qemu.profile=<id> 传入（即 ro.boot.qemu.profile）
-PROFILE="$(getprop ro.boot.qemu.profile)"
-[ -z "$PROFILE" ] && PROFILE="$(getprop qemu.profile)"
-[ -z "$PROFILE" ] && PROFILE="$(getprop profile)"
-[ -z "$PROFILE" ] && PROFILE="$(getprop ro.boot.profile)"
 case "$PROFILE" in
   cn_xhs)
     P_MCC=460; P_MNC=00; P_ISO=cn; P_ALPHA="中国移动"; P_TZ="Asia/Shanghai" ;;
