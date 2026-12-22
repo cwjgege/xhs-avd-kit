@@ -1,4 +1,22 @@
 #!/system/bin/sh
+
+# ---- 网络指纹：按 serialno 派生每台克隆唯一的 MAC / hostname（尽早执行）----
+SER="$(getprop ro.serialno)"
+HEX="$(printf '%s' "$SER" | tr -d -c '0-9A-Fa-f' | tr 'A-F' 'a-f')"
+if [ ${#HEX} -ge 12 ]; then
+  B="${HEX#${HEX%????????????}}"
+else
+  B="000000000000"
+fi
+M0="${B%??????????}"; B1="${B#??}"
+M1="${B1%????????}"; B2="${B1#??}"
+M2="${B2%??????}"; B3="${B2#??}"
+M3="${B3%????}"; B4="${B3#??}"
+M4="${B4%??}"; M5="${B4#??}"
+MAC="02:$M0:$M1:$M2:$M3:$M4"
+for i in eth0 wlan0; do
+  [ -e "/sys/class/net/$i" ] && /system/bin/ip link set dev "$i" address "$MAC" 2>/dev/null
+done
 # 启动完成后再删 qemu/goldfish 属性（init 启动服务时会重新写入这些 init.svc.*）
 R=/debug_ramdisk/resetprop
 [ -x "$R" ] || R=/data/adb/magisk/resetprop
@@ -18,6 +36,16 @@ $R -d init.svc.ranchu-net 2>/dev/null
 $R -d init.svc.ranchu-setup 2>/dev/null
 $R -d init.svc.goldfish-logcat 2>/dev/null
 $R -d init.svc.android-hardware-media-c2-goldfish-hal-1-0 2>/dev/null
+
+# ---- 每台克隆唯一的 hostname（post-fs-data 里已设过一次，这里防止 init/网络服务覆盖）----
+SER="$(getprop ro.serialno)"
+HEX="$(printf '%s' "$SER" | tr -d -c '0-9A-Fa-f' | tr 'A-F' 'a-f')"
+if [ ${#HEX} -ge 12 ]; then
+  B="${HEX#${HEX%????????????}}"
+else
+  B="000000000000"
+fi
+$R -n net.hostname "android-${B}" 2>/dev/null
 
 # ---- region / carrier profile -------------------------------------------
 # 由宿主机 start_avd.sh 通过 -append-userspace-opt androidboot.qemu.profile=<id> 传入（即 ro.boot.qemu.profile）

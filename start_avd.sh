@@ -33,11 +33,12 @@ done
 AVD_DIR="$AVD_HOME/$NAME.avd"
 [ -d "$AVD_DIR" ] || { echo "AVD not found: $NAME" >&2; exit 1; }
 
-PROFILE_ID="" SIM_NUM="" TZ_VAL="" LOCALE_VAL="" SERIAL=""
+PROFILE_ID="" SIM_NUM="" TZ_VAL="" LOCALE_VAL="" SERIAL="" DEVICE_ID=""
 if [ -f "$AVD_DIR/profile.env" ]; then
   # shellcheck disable=SC1091
   . "$AVD_DIR/profile.env"
   PROFILE_ID="${PROFILE_ID:-}"
+  DEVICE_ID="${DEVICE_ID:-}"
   SIM_NUM="${SIM_MCC:-}${SIM_MNC:-}"
   TZ_VAL="${TZ:-}"
   LOCALE_VAL="${LOCALE:-}"
@@ -50,6 +51,7 @@ ARGS=(-avd "$NAME" -port "$PORT" -no-snapshot -no-boot-anim
       -append-userspace-opt androidboot.hardware.vulkan=adreno
       -dns-server 192.168.1.1,223.5.5.5)
 [ -n "$PROFILE_ID" ] && ARGS+=(-append-userspace-opt "androidboot.qemu.profile=$PROFILE_ID")
+[ -n "$DEVICE_ID" ] && ARGS+=(-append-userspace-opt "androidboot.qemu.device=$DEVICE_ID")
 [ "$HEADLESS" = 1 ] && ARGS+=(-no-window)
 
 if [ "$FG" = 1 ]; then
@@ -100,6 +102,9 @@ if [ -n "$LOCALE_VAL" ]; then
 fi
 # 清掉母版里 XHS 的旧数据（did/device 缓存），让它像新机
 "$ADB" -s "$SER" shell "pm clear com.xingin.xhs" >/dev/null 2>&1 || true
+# 清掉 GSF / GMS 数据，重置 GSF ID 与广告 ID（AAID）
+"$ADB" -s "$SER" shell "pm clear com.google.android.gsf" >/dev/null 2>&1 || true
+"$ADB" -s "$SER" shell "pm clear com.google.android.gms" >/dev/null 2>&1 || true
 
 touch "$AVD_DIR/.provisioned"
 echo "[provision] $NAME done (android_id=$NEW_AID)"

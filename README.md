@@ -1,28 +1,30 @@
 # xhs-avd-kit
 
-macOS 上批量创建「已 root / 已伪装成 Pixel 7 / 可切换 SIM 运营商」Android 模拟器（AVD）的小工具集。
+macOS 上批量创建「已 root / 可伪装多种机型 / 可切换 SIM 运营商」Android 模拟器（AVD）的小工具集。
 
 核心思路：**母版 AVD 克隆 + profile**。母版里已经装好 Magisk / Zygisk Next / Zygisk Assistant / `xhs_disguise` 模块
-（Pixel 7 机型+指纹、隐藏 qemu 痕迹）；`create_avd.sh` 克隆母版并按 profile 换 SIM（ICC 文件）；
+（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname）；`create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）；
 `start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块 `service.sh` 在开机后把
 `gsm.*` / 时区等属性设成对应地区并持续守护。
 
 ## 目录结构
 
 ```
-create_avd.sh            从母版克隆新 AVD（支持 --profile / --ram / --cores）
-start_avd.sh             启动 AVD（自动带 profile 参数），首次启动自动 provision
+create_avd.sh            从母版克隆新 AVD（支持 --profile / --device / --ram / --cores）
+start_avd.sh             启动 AVD（自动带 profile/device 参数），首次启动自动 provision
 profiles/
   cn_xhs.env             中国区（中国移动 460/00, zh-CN, Asia/Shanghai）
   us_tiktok.env          美区（T-Mobile 310/260, en-US, America/Los_Angeles）
 sim/
-  cn_mobile.icc.xml      SIM 卡 ICC 配置（IMSI=460001234567890，EF_AD 声明 MNC 2 位）
-  tmobile_us.icc.xml     SIM 卡 ICC 配置（IMSI=310260000000000）
+  cn_mobile.icc.xml      SIM 卡 ICC 配置（IMSI 前缀 46000，EF_AD 声明 MNC 2 位）
+  tmobile_us.icc.xml     SIM 卡 ICC 配置（IMSI 前缀 310260）
   numeric_operator.xml   运营商 numeric → 名称表
 module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
   module.prop
-  post-fs-data.sh        Pixel 7 机型/指纹/硬件名等 ro.* 属性（开机最早阶段）
-  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.* / timezone + 20s 守护循环
+  devices/*.prop         9 套 Android 15 机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、
+                         三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI）
+  post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理
+  service.sh             boot 后 qemu 清理 + 按 profile 设置 gsm.*/timezone + 按 serial 生成 MAC/hostname
 ```
 
 ## 前置条件
@@ -39,8 +41,10 @@ module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
 ## 快速开始
 
 ```bash
-# 1) 新建一台中国区模拟器（克隆母版 + 中国移动 SIM）
+# 1) 新建一台中国区模拟器（克隆母版 + 中国移动 SIM；机型默认自动随机）
 ./create_avd.sh xhs_cn_1 --profile cn_xhs
+# 也可指定机型：--device xiaomi14 / pixel8 / galaxy_s24 / xperia_1_vi ...
+# 可选机型：pixel7 pixel8 pixel9 xiaomi14 redmi_note13_pro galaxy_s24 galaxy_s23 xperia_1_v xperia_1_vi
 
 # 2) 启动（后台；首次会自动 provision：随机 android_id、时区、清 XHS 数据、校验运营商）
 ./start_avd.sh xhs_cn_1 --port 5556
@@ -69,6 +73,9 @@ SIM_ALPHA=中国移动
 LOCALE=zh-CN
 TZ=Asia/Shanghai
 ```
+
+`create_avd.sh` 每次克隆会重新随机生成 SIM 的 IMSI（保留 MCC+MNC 前缀）与 ICCID（保留前 8 位并重算
+Luhn 校验位），并把创建时选定的机型写入 `profile.env` 的 `DEVICE_ID`（创建后不可改）。
 
 新增地区：复制一个 `.env` → 准备 `sim/<SIM_ID>.icc.xml`（改 `<CIMI>` 的 IMSI；MNC 为 2 位时还要把
 EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
@@ -129,7 +136,7 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
-- 地址：https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v1/rooted_xhs_template.tar
-- 大小：1939747328 bytes
-- sha256：`aa17a07efee3667c1b361cb547f40879004ef1dfad66e522ab17fbdbd42f394b`
+- 地址：https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v2/rooted_xhs_template.tar
+- 大小：2006354432 bytes
+- sha256：`f9d43c324541153be933ef23ea1bdd5d6a1b67561d63668a4fa6043ba13e602d`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
