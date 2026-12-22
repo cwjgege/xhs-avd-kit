@@ -124,3 +124,12 @@ EF_AD 的 `144,0,00000003` 改成 `144,0,01000003` 声明 MNC 长度 2）→
 | `ANDROID_AVD_HOME` | `~/.android/avd` |
 | `TEMPLATE` | `rooted_xhs` |
 | `RAMDISK` | `~/rooted_xhs_magisk_ramdisk.img` |
+
+## 母版 AVD 模板下载
+
+`instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
+
+- 地址：https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v1/rooted_xhs_template.tar
+- 大小：1939747328 bytes
+- sha256：`aa17a07efee3667c1b361cb547f40879004ef1dfad66e522ab17fbdbd42f394b`
+- 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
