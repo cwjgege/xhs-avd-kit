@@ -35,6 +35,7 @@ PROFILE="$(getprop ro.boot.qemu.profile)"
 [ -z "$PROFILE" ] && PROFILE="$(getprop profile)"
 [ -z "$PROFILE" ] && PROFILE="$(getprop ro.boot.profile)"
 $R -d ro.boot.qemu.profile 2>/dev/null
+$R -d ro.boot.qemu.avd_name 2>/dev/null
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
 sleep 5
 for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \
@@ -51,6 +52,22 @@ $R -d init.svc.ranchu-net 2>/dev/null
 $R -d init.svc.ranchu-setup 2>/dev/null
 $R -d init.svc.goldfish-logcat 2>/dev/null
 $R -d init.svc.android-hardware-media-c2-goldfish-hal-1-0 2>/dev/null
+
+# ---- 设备名称：Settings 默认 sdk_gphone64_arm64 是明显模拟器痕迹 ----
+MODEL="$(getprop ro.product.model)"
+if [ -n "$MODEL" ]; then
+  [ "$(settings get global device_name 2>/dev/null)" = "$MODEL" ] || settings put global device_name "$MODEL" 2>/dev/null
+  [ "$(settings get secure bluetooth_name 2>/dev/null)" = "$MODEL" ] || settings put secure bluetooth_name "$MODEL" 2>/dev/null
+fi
+
+# ---- Root 隐藏：目标应用与 GMS 加入 Magisk DenyList，交给 Zygisk Assistant ----
+MAGISK=magisk
+[ -x /debug_ramdisk/magisk ] && MAGISK=/debug_ramdisk/magisk
+for p in com.instagram.android com.zhiliaoapp.musically com.instagram.barcelona \
+         com.xingin.xhs com.ss.android.ugc.aweme com.google.android.gms com.google.android.gsf com.android.vending; do
+  pm path "$p" >/dev/null 2>&1 || continue
+  "$MAGISK" --denylist add "$p" >/dev/null 2>&1
+done
 
 # ---- baseband：post-fs-data 设过，但框架/RIL 启动后会写回 1.0.0.0，这里再纠正 ----
 BASEBAND="$(cat "$MODDIR/.baseband" 2>/dev/null)"
@@ -80,6 +97,8 @@ case "$PROFILE" in
     P_LOCALE=en-US; P_LANG=en; P_COUNTRY=US; P_TZ="America/Los_Angeles"; P_TIME_12_24=12 ;;
 esac
 
+TZ_FILE="$MODDIR/timezone"
+if [ "$PROFILE" = us_tiktok ] && [ -s "$TZ_FILE" ]; then P_TZ="$(cat "$TZ_FILE")"; fi
 if [ -n "${P_MCC:-}" ]; then
   NUM="$P_MCC$P_MNC"
   apply_profile() {
@@ -131,6 +150,7 @@ if [ -n "${P_MCC:-}" ]; then
   # 同时守住 locale / timezone / Wi-Fi 国家码等区域信号。
   while true; do
     sleep 20
+    if [ "$PROFILE" = us_tiktok ] && [ -s "$TZ_FILE" ]; then P_TZ="$(cat "$TZ_FILE")"; fi
     if [ "$(getprop gsm.operator.numeric)" != "$NUM" ] || \
        [ "$(getprop gsm.sim.operator.numeric)" != "$NUM" ] || \
        [ "$(getprop gsm.operator.alpha)" != "$P_ALPHA" ] || \

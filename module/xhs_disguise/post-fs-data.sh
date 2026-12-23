@@ -107,7 +107,8 @@ for k in \
   ro.boot.qemu.settings.system.screen_off_timeout; do
   del "$k"
 done
-# 保留 emulator 给的 ro.boot.qemu.avd_name（工作台据此绑定 scrcpy 实时流）
+# 工作台改用 androidboot.desk_avd（ro.boot.desk_avd）绑定实时流，删除 qemu 名称
+del ro.boot.qemu.avd_name
 
 # Build.* 残留的模拟器特征 & 通用 AVB / 调试指纹
 rp ro.build.characteristics "$(field ro.build.characteristics)"
@@ -153,6 +154,10 @@ case "$PROFILE" in
     R_MCC=310; R_MNC=260; R_ISO=us; R_ALPHA="T-Mobile"
     R_LOCALE=en-US; R_LANG=en; R_COUNTRY=US; R_TZ=America/Los_Angeles ;;
 esac
+# 美区出口 IP 的时区由宿主机写到模块目录；无文件时使用 profile 默认值（洛杉矶）
+if [ "$PROFILE" = us_tiktok ] && [ -s "$MODDIR/timezone" ]; then
+  R_TZ="$(cat "$MODDIR/timezone")"
+fi
 if [ -n "${R_MCC:-}" ]; then
   R_NUM="$R_MCC$R_MNC"
   rp persist.sys.locale "$R_LOCALE"
