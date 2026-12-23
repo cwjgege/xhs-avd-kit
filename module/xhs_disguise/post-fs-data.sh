@@ -90,7 +90,10 @@ rp ro.boot.qemu 0
 rp ro.hardware "$DEV"
 rp ro.boot.hardware "$DEV"
 rp ro.hardware.vulkan "$VULKAN"
+# ro.boot.hardware.vulkan is set by the emulator to "adreno"; Pixel 9 is Mali.
+rp ro.boot.hardware.vulkan "$VULKAN"
 del ro.hardware.power
+del ro.boot.debug.sf.nobootanimation
 
 # 删除残留的 ro.boot.qemu.* 标记（保留 adb.pubkey 以免影响 adb 授权）
 for k in \
@@ -117,7 +120,7 @@ rp ro.boot.flash.locked 1
 rp ro.boot.warranty_bit 0
 rp ro.warranty_bit 0
 rp ro.boot.avb_version 1.3
-rp ro.boot.hardware.gltransport ""
+del ro.boot.hardware.gltransport
 del persist.adb.wifi.guid
 rp ro.product.cpu.pagesize.max 4096
 rp dalvik.vm.isa.arm64.variant cortex-a55

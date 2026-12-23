@@ -60,6 +60,30 @@ if [ -n "$MODEL" ]; then
   [ "$(settings get secure bluetooth_name 2>/dev/null)" = "$MODEL" ] || settings put secure bluetooth_name "$MODEL" 2>/dev/null
 fi
 
+# ---- 隐藏模拟器专用包：风险 SDK 枚举应用时不应看到 emulator/goldfish/ranchu ----
+PKGS="$(pm list packages 2>/dev/null)"
+for p in com.android.emulator.multidisplay com.google.android.networkstack.tethering.emulator \
+         com.android.internal.ranchu.commonoverlay com.google.android.connectivity.resources.goldfish.overlay \
+         com.android.emulator.radio.config; do
+  case "$PKGS" in
+    *"package:$p"*) pm uninstall --user 0 "$p" >/dev/null 2>&1 ;;
+  esac
+done
+
+# ---- 广告 ID：默认是 null；按 serial 派生稳定且每台唯一的 UUID 并允许跟踪 ----
+ensure_adid() {
+  H="$(printf '%s' "adid:$(getprop ro.serialno)" | sha256sum | cut -c1-32)"
+  [ ${#H} -eq 32 ] || return
+  AD_ID="${H:0:8}-${H:8:4}-4${H:13:3}-8${H:17:3}-${H:20:12}"
+  [ "$(settings get secure advertising_id 2>/dev/null)" = "$AD_ID" ] || \
+    settings put secure advertising_id "$AD_ID" 2>/dev/null
+  case "$(settings get secure limit_ad_tracking 2>/dev/null)" in
+    0|1) ;;
+    *) settings put secure limit_ad_tracking 0 2>/dev/null ;;
+  esac
+}
+ensure_adid
+
 # ---- Root 隐藏：目标应用与 GMS 加入 Magisk DenyList，交给 Zygisk Assistant ----
 MAGISK=magisk
 [ -x /debug_ramdisk/magisk ] && MAGISK=/debug_ramdisk/magisk
@@ -173,5 +197,6 @@ if [ -n "${P_MCC:-}" ]; then
       $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null
       $R -n gsm.version.baseband1 "$BASEBAND" 2>/dev/null
     fi
+    ensure_adid
   done
 fi
