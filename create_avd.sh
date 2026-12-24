@@ -116,7 +116,7 @@ SIMPATH
 fi
 
 # ---- 机型：默认自动随机，创建时固定写入 profile.env（模块据此套用指纹档案）----
-DEVICES=(pixel7 pixel8 pixel9 xiaomi14 redmi_note13_pro galaxy_s24 galaxy_s23 xperia_1_v xperia_1_vi)
+DEVICES=(pixel7 pixel8 pixel9 xiaomi14 redmi_note13_pro redmi_k40s galaxy_s24 galaxy_s23 xperia_1_v xperia_1_vi)
 if [ -z "$DEVICE" ] || [ "$DEVICE" = "auto" ]; then
   DEVICE="${DEVICES[$((RANDOM % ${#DEVICES[@]}))]}"
 fi

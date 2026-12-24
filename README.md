@@ -3,7 +3,7 @@
 macOS 上批量创建「已 root / 可伪装多种机型 / 可切换 SIM 运营商」Android 模拟器（AVD）的小工具集。
 
 核心思路：**母版 AVD 克隆 + profile**。母版里已经装好 Magisk / Zygisk Next / Zygisk Assistant / `xhs_disguise` 模块
-（9 套 Android 15 机型档案 + 隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名/IMEI/基带/NFC 特性 + 随机默认 GPS 坐标）；
+（10 套机型档案：9 套 Android 15 + Redmi K40S 的 Android 14 专属档案；另含隐藏 qemu 痕迹 + 每台唯一 MAC/hostname/蓝牙名/IMEI/基带/NFC 特性 + 随机默认 GPS 坐标）；
 `create_avd.sh` 克隆母版并按 profile 生成 SIM（随机 IMSI/ICCID）、随机 GPS 坐标与蓝牙 MAC；
 `start_avd.sh` 启动时把 profile id 通过 `androidboot.qemu.profile` 传给 guest，模块在 zygote 启动前及开机后
 把**整套区域信号**（系统语言/locale、时区、运营商与 SIM 国家码、首选 APN、Wi-Fi 国家码、厂商地区字段）设成对应地区
@@ -23,8 +23,9 @@ sim/
   numeric_operator.xml   运营商 numeric → 名称表（中国移动 46000 / T-Mobile 310260）
 module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
   module.prop
-  devices/*.prop         9 套 Android 15 机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、
-                         三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI）
+  devices/*.prop         10 套机型档案（Pixel 7/8/9、小米 14、Redmi Note 13 Pro 5G、Redmi K40S、
+                         三星 Galaxy S24/S23、索尼 Xperia 1 V/1 VI；K40S 为 Android 14/HyperOS 2，
+                         建议搭配 Android 14 母版，其余 9 套使用 Android 15 母版）
   post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理 + 按 profile 预置区域/语言/时区/运营商/SIM 属性 + 按 serial 派生 IMEI 并补丁 RIL 库 + NFC 属性
   service.sh             boot 后 qemu 清理 + 按 profile 设置并守护区域（locale/时区/运营商/Wi-Fi 国家码/时间格式）+ 按 serial 生成 MAC/hostname/蓝牙名 + 纠正 baseband
   system/etc/permissions/  NFC 特性 XML（android.hardware.nfc*.xml，Magisk 覆盖 /system）
@@ -47,7 +48,8 @@ module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
 # 1) 新建一台中国区模拟器（克隆母版 + 中国移动 SIM；机型默认自动随机）
 ./create_avd.sh xhs_cn_1 --profile cn_xhs
 # 也可指定机型：--device xiaomi14 / pixel8 / galaxy_s24 / xperia_1_vi ...
-# 可选机型：pixel7 pixel8 pixel9 xiaomi14 redmi_note13_pro galaxy_s24 galaxy_s23 xperia_1_v xperia_1_vi
+# 可选机型：pixel7 pixel8 pixel9 xiaomi14 redmi_note13_pro redmi_k40s galaxy_s24 galaxy_s23 xperia_1_v xperia_1_vi
+# 注意：redmi_k40s 使用真 Android 14 母版（rooted_xhs_a14 / template-a14），其余机型使用 Android 15 母版
 
 # 2) 启动（后台；首次会自动 provision：随机 android_id、时区、清 XHS 数据、校验运营商）
 ./start_avd.sh xhs_cn_1 --port 5556
@@ -212,3 +214,21 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 - 手动合并：`cat rooted_xhs_template.tar.001 rooted_xhs_template.tar.002 > rooted_xhs_template.tar`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
 - 本版模板包含模块 v1.6（完整区域伪装 + 自动时区关闭）、新 SIM 模板（CN EF_AD 2 位 MNC / 美区 ICCID 89012602 / 美区 +1 号码 / FPLMN / CN ICCID 89860012）以及更新后的 profiles。
+
+### Android 14 母版（Redmi K40S 专用）
+
+普通机型继续使用上面的 Android 15 `template-v4` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）母版：
+
+- 发布：`template-v4-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.001
+    - 1500000000 bytes，sha256 `beb2a7ae65e7a71e258a90c1db48996fc22a866fe5f78b826c1091501060f10b`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.002
+    - 947391232 bytes，sha256 `de8ab95dcf1490ea283390b0209d16891a7b522b203c644b741008def1701d5e`
+- 合并后：2447391232 bytes，sha256 `15ece3b12694719f3e8dd509d50585fd93d122770eae636baaa6528013e6a2df`
+- 系统镜像：`system-images;android-34;google_apis;arm64-v8a`（r14，zip 1610393229 bytes，sha256 `bd1c323cbdd3c9dd55dde54588b298d172fd126fe16e127a7bd7aeab6897890a`）
+- 制作要点：
+  - 从 API 34 Google APIs ARM64 镜像创建 AVD，Magisk 补丁使用 A14 官方 ramdisk（`magiskboot` 解包 → 修补 → gzip 重打包）；Magisk 环境与 A15 母版相同（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant）。
+  - 模板内模块为最新 `xhs_disguise`（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh`）。
+  - `redmi_k40s.prop` 将 `ro.board.api_level` / `ro.board.first_api_level` 设为 `31`（真机为 30）：AOSP A14 会把 <=30 当作 legacy HIDL 指纹设备，与模拟器的 AIDL 指纹 HAL 重复注册导致 system_server 崩溃（`BiometricServiceRegistry`）。
+  - 档案不写 `ro.frp.pst`（否则 `PersistentDataBlockService` checksum 失败崩溃），并显式写 `ro.debuggable=0` / `ro.adb.secure=1` 遮蔽 A14 镜像的 userdebug 特征。
+  - `ro.miui.region=CN` 保留档案值（`post-fs-data.sh` 优先保留真机档案指定值，不再被 profile 地区覆盖）；non-A/B 模拟器清掉 `ro.boot.slot_suffix` / `ro.boot.updated_parts`，避免 update_verifier 反复重启。

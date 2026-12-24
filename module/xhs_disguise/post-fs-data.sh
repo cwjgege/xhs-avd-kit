@@ -146,6 +146,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   rp "$k" "$v"
 done < "$PROP"
 
+# 模拟器底层为 non-A/B：若档案带入真机的 slot_suffix，会让 update_verifier 去查找
+# bootctrl HAL（emulator 没有），触发反复重启并把 Magisk 顶进 Safe mode，这里清掉。
+del ro.boot.slot_suffix
+del ro.boot.updated_parts
+
 # ---- 区域 / 语言 / 时区 / 运营商（按 profile 在 zygote 启动前写入，首启即生效）----
 # 美区 profile 会把设备里可被软件识别的区域信号全部切成美国，中国区同理切成中国。
 PROFILE="$(getprop ro.boot.qemu.profile)"
@@ -179,11 +184,16 @@ if [ -n "${R_MCC:-}" ]; then
   rp gsm.operator.iso-country "$R_ISO"
   rp debug.tracing.mcc "$R_MCC"
   rp debug.tracing.mnc "$R_MNC"
+  MIUI_REGION="$(field ro.miui.region)"
   case "$BRAND" in
     google)
       rp ro.boot.hardware.coo "$R_COUNTRY" ;;
     Xiaomi|Redmi|POCO)
-      if [ "$R_COUNTRY" = CN ]; then rp ro.miui.region CN; else rp ro.miui.region Global; fi ;;
+      # 真机档案若明确指定 ro.miui.region（如 K40S 中国版为 CN），优先保留；
+      # 否则沿用按地区切换的逻辑（Global/CN）。
+      if [ -n "$MIUI_REGION" ]; then rp ro.miui.region "$MIUI_REGION"
+      elif [ "$R_COUNTRY" = CN ]; then rp ro.miui.region CN
+      else rp ro.miui.region Global; fi ;;
     samsung)
       if [ "$R_COUNTRY" = CN ]; then
         rp ro.csc.country_code CHN; rp ro.csc.countryiso_code CN; rp ro.csc.sales_code CHC
