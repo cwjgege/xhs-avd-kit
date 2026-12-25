@@ -222,15 +222,18 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 
 - 发布：`template-v6-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
   - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.001
-    - 1800000000 bytes，sha256 `d9267ab06d9e68f75ef7acf197834a103cb4c935e785d2ba80254db76f5e64e1`
+    - 1900000000 bytes，sha256 `1a8b223a1f8bca9ad78ea5b519f0a990a3c5428fbfdc88b609667449a767424a`
   - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.002
-    - 1775958528 bytes，sha256 `f3de803f605eb1f8b7e88f0d57d1f81df580b49aac74ebb311b7694c45022e88`
-- 合并后：3575958528 bytes，sha256 `9a0ce1d09273593c038fd289c97d786e61c49b016de5ac7faccc7871e02bccef`
+    - 1812469504 bytes，sha256 `e83955285cbfc5f7d35c2b0582f73c0bf5f116461a1c1a3c41ef37abcd236764`
+- 合并后：3712469504 bytes，sha256 `67204225fca83134a714d07196005d6d29d251fca056dd58e7e5be3ee5fc1900`
 - 系统镜像：`system-images;android-34;google_apis_playstore;arm64-v8a`（r14，zip 1548905381 bytes，sha256 `8359fc54b9c91465b8cbc74816e581d143d63deeeded445a2761738b74ea6f67`）。旧的 `google_apis` A14 镜像（`image34`）仍保留在包清单里，已有 K40S 克隆继续用自己的 system image 启动（ramdisk 仍取 `template-a14/ramdisk.img`）。
 - 制作要点：
   - Play 镜像是 `user` build：`ro.debuggable=0`，`adb root` 不可用（root 走 Magisk `su`）；Magisk 环境沿用旧 A14 母版（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant，denylist `com.google.android.gms` / `gsf` / `vending`，policy `2000|2|0|1|1`），Magisk 补丁 ramdisk 由 Play 镜像的官方 ramdisk 经 `magiskboot` 修补重打包。
   - 模板内模块为最新 `xhs_disguise` v1.10（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh` / `service.sh`）。
-  - 模块 v1.10 的 32 位 ABI 属性要等 `apexd.status=ready` 之后再设（`service.sh` 补设 `ro.product/system/vendor.product.cpu.abilist32`，`post-fs-data.sh` 先跳过）：64 位 only 的 Play 镜像没有 32 位运行时，也没有 `boringssl_self_test32`，一旦 `ro.product.cpu.abilist32` 非空，init 的 `on property:apexd.status=ready && property:ro.product.cpu.abilist32=*` 会 `exec_start boringssl_self_test_apex32` → 二进制不存在 → `reboot_on_failure reboot,boringssl-self-check-failed` 重启循环 → Magisk 进 Safe mode。
+  - 模块 v1.10 的 32 位 ABI 属性（`ro.product/system/vendor.product.cpu.abilist32`）由 `post-fs-data.sh` 跳过、`service.sh` 等 `sys.boot_completed=1` 后 5 秒再补设（设备 id 由 `post-fs-data.sh` 写到 `$MODDIR/.device`，因为末尾会删掉 `ro.boot.qemu.device`）：
+    - 提前到 `apexd.status=ready` 设会踩 init.rc 的 `on property:apexd.status=ready && property:ro.product.cpu.abilist32=*` → `exec_start boringssl_self_test_apex32`：64 位 only 的 Play 镜像没有 32 位运行时，也没有 `boringssl_self_test32` → `reboot_on_failure reboot,boringssl-self-check-failed` 重启循环 → Magisk 进 Safe mode。
+    - 但设得太早（开机中）也不行：`ro.zygote=zygote64` 没有 zygote_secondary，system_server `finishBooting` → `ZygoteProcess.bootCompleted()` 看到 abilist32 非空就去连 zygote_secondary → `ZygoteStartFailedEx: Error connecting to zygote` 反复崩。等 boot_completed 之后再设，`am get-config` 里 `abi: arm64-v8a,armeabi-v7a,armeabi` 正常，system_server 稳定。
+  - Wi-Fi：连之前先 `cmd wifi force-country-code enabled <cn|us>` 按 profile 预置国家码，守护循环里的 `get-country-code` 比较改成大写（`cmd wifi get-country-code` 返回 `Wifi Country Code = US`）；否则连上 5 秒后国家码变化触发 `Regulatory domain changed to country: 00` → 断开且不再重连。关机后首连可能被 ConnectivityService 当 lingering 网络清掉（`handleLingerComplete`，之后 `CMD_START_CONNECT but no requests ... bailing`），`service.sh` 8 秒后还没连上会切一次飞行模式（on 4s → off → 8s）再连一轮，实测可验证通过并接管默认网络（`Active default network` 变成 WIFI 的 netId，不再停在 Ethernet/蜂窝）。
   - 模块 v1.10 起不再写 `persist.graphics.egl=emulation`：EGL 改为把完整 `/vendor/lib64/egl`（及 `hw`）目录（`cp -a` 原目录 + `vendor-files/` 的 adreno 库）放到 `/data/local/tmp/.ig_*` 再 bind 回原路径，并 `restorecon -R` 恢复 `same_process_hal_file` 标签（不再 `chcon vendor_file`，否则 surfaceflinger 读不了 libEGL_*.so 崩溃）。Zygisk Assistant 只卸载源在 `/data/adb` / Magisk tmpfs 的挂载，`/data/local/tmp` 的绑定在 DenyList 应用里依然可见。
   - 模板内模块 v1.8 新增 `android.hardware.usb.host` / `usb.accessory` 特性 XML：伪装把 `ro.boot.qemu` 置 0 后 SystemServer 不再按 `isEmulator` 启动 UsbService，而 A14 模拟器镜像本身也没声明 USB 特性 → `dumpsys usb` 报 `Can't find service: usb`，UsbManager 为 null，设置首页（TopLevelBatteryPreferenceController）NPE 闪退；补齐后 `dumpsys usb` 正常、设置首页可正常打开。
   - 模板内模块 v1.7 强化模拟器痕迹清理：删除 `ro.boot.qemu` / `ro.kernel.qemu` / `init.svc.qemu-*` / `ro.boot.desk_avd` 等属性；`gsm.version.ril-impl` 运行时纠正为 `Qualcomm RIL 1.0`；K40S 使用 `ro.hardware.egl/gralloc=adreno` 及 `lib*_adreno.so` / `gralloc.adreno.so` 副本；传感器 HAL 改名 `Qualcomm*`；Wi-Fi 使用固定家用 SSID `Xiaomi_5G_8A2C`（WPA2，由 emulator `-netsim-args` 提供，控制台与模块一致）。

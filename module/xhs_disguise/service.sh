@@ -37,29 +37,29 @@ PROFILE="$(getprop ro.boot.qemu.profile)"
 $R -d ro.boot.qemu.profile 2>/dev/null
 $R -d ro.boot.qemu.avd_name 2>/dev/null
 
-# ---- 32 位 ABI 属性：推迟到 apexd.status=ready 之后 -------------------------
+until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
+sleep 5
+
+# ---- 32 位 ABI 属性：必须等 boot 完成（finishBooting 结束）之后再设 ----------
 # 64 位 only 的 Play 镜像（system-images;android-34;google_apis_playstore;arm64-v8a）
-# 没有 32 位运行时：/system/bin 和 /apex/com.android.conscrypt/bin 里都只有
-# boringssl_self_test64。若 post-fs-data 就设 ro.product.cpu.abilist32，init 的
-#   on property:apexd.status=ready && property:ro.product.cpu.abilist32=*
-# 会在 apexd 就绪时 exec_start boringssl_self_test_apex32；32 位二进制不存在 →
-# reboot_on_failure → reboot,boringssl-self-check-failed → 反复重启 → Magisk 进 Safe mode。
-# 所以 post-fs-data 先跳过这三个键，等 ready 事件过去后再补上（属性变化不会再触发该 action）。
+# 没有 32 位运行时（没有 32 位 boringssl 自检二进制，也没有 zygote_secondary）：
+#  - 若 post-fs-data 就设 ro.product.cpu.abilist32，init 在 apexd.status=ready 时
+#    exec_start boringssl_self_test_apex32（二进制不存在 → reboot_on_failure
+#    reboot,boringssl-self-check-failed → 重启循环 → Magisk Safe mode）；
+#  - 若在 system_server finishBooting 之前设，AMS 的 ZygoteProcess.bootCompleted()
+#    会去连 zygote_secondary socket（镜像里没有 → system_server 每轮崩溃重启）。
+# 所以 post-fs-data 先跳过这三条，等 sys.boot_completed=1 之后再补上。
 DEVICE="$(cat "$MODDIR/.device" 2>/dev/null)"
 [ -n "$DEVICE" ] || DEVICE="$(getprop ro.boot.qemu.device)"
 case "$DEVICE" in ''|*[!a-z0-9_]*) DEVICE=pixel7 ;; esac
 PROP="$MODDIR/devices/$DEVICE.prop"
 [ -f "$PROP" ] || PROP="$MODDIR/devices/pixel7.prop"
 if grep -q '^ro.product.cpu.abilist32=' "$PROP" 2>/dev/null; then
-  i=0
-  while [ "$(getprop apexd.status)" != "ready" ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
   for k in ro.product.cpu.abilist32 ro.system.product.cpu.abilist32 ro.vendor.product.cpu.abilist32; do
     v="$(sed -n "s/^$k=//p" "$PROP" | head -n 1)"
     [ -n "$v" ] && $R -n "$k" "$v" 2>/dev/null
   done
 fi
-until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
-sleep 5
 for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \
          ro.boot.qemu.adb.pubkey ro.boot.qemu.virtiowifi ro.boot.logcat ro.boot.debug.hwui.renderer \
          ro.boot.dalvik.vm.heapsize ro.boot.opengles.version \
@@ -122,15 +122,50 @@ ensure_adid
 # 也保证任意并发实例都能连接。
 WIFI_SSID="Xiaomi_5G_8A2C"
 WIFI_PSK="munch2026home"
-i=0
-while [ $i -lt 8 ]; do
-  case "$(cmd wifi status 2>/dev/null)" in
-    *"Wifi is connected to \"$WIFI_SSID\""*) break ;;
+# Wi-Fi 国家码必须在连 Wi-Fi 之前设好：连上后再 force-country-code，wificond 会
+# 重置接口把刚建立的连接断开；断开后蜂窝顶替默认网络、Wi-Fi 的 NetworkRequest 被
+# 满足，再 connect-network 会 "CMD_START_CONNECT but no requests ... bailing" 连不回来。
+case "$PROFILE" in
+  cn_xhs) WIFI_CC_WANT=cn ;;
+  us_tiktok) WIFI_CC_WANT=us ;;
+esac
+if [ -n "${WIFI_CC_WANT:-}" ]; then
+  WIFI_CC="$(cmd wifi get-country-code 2>/dev/null)"
+  case "$WIFI_CC" in
+    *"= $(printf '%s' "$WIFI_CC_WANT" | tr 'a-z' 'A-Z')"*) ;;
+    *) cmd wifi force-country-code enabled "$WIFI_CC_WANT" >/dev/null 2>&1 ;;
   esac
-  cmd wifi connect-network "$WIFI_SSID" wpa2 "$WIFI_PSK" >/dev/null 2>&1
-  i=$((i + 1))
-  sleep 1
-done
+fi
+wifi_connected() {
+  case "$(cmd wifi status 2>/dev/null)" in
+    *"Wifi is connected to \"$WIFI_SSID\""*) return 0 ;;
+  esac
+  return 1
+}
+connect_wifi() {
+  i=0
+  while [ $i -lt 8 ]; do
+    wifi_connected && return 0
+    cmd wifi connect-network "$WIFI_SSID" wpa2 "$WIFI_PSK" >/dev/null 2>&1
+    i=$((i + 1))
+    sleep 1
+  done
+  wifi_connected
+}
+connect_wifi
+sleep 8
+# 刚连上时 ConnectivityService 可能把 Wi-Fi 当 lingering 网络清掉（默认网络已被
+# Ethernet/蜂窝占着，NetworkMonitor 验证（~5s）还没完就 handleLingerComplete 断开；
+# 断开后 Wi-Fi 请求被满足，再 connect-network 会报 "CMD_START_CONNECT but no requests
+# ... bailing" 连不回来）。实测切一次飞行模式再连，验证能通过并接管默认网络，
+# 所以这里 8 秒后还没连上就 toggle 一次飞行模式重来。
+if ! wifi_connected; then
+  cmd connectivity airplane-mode enable >/dev/null 2>&1
+  sleep 4
+  cmd connectivity airplane-mode disable >/dev/null 2>&1
+  sleep 8
+  connect_wifi
+fi
 
 # ---- Root 隐藏：目标应用与 GMS 加入 Magisk DenyList，交给 Zygisk Assistant ----
 MAGISK=magisk
@@ -206,8 +241,9 @@ if [ -n "${P_MCC:-}" ]; then
     # Wi-Fi 国家码通常跟随 SIM/小区 MCC；这里再用 root 覆盖兜底
     WIFI_CC="$(cmd wifi get-country-code 2>/dev/null)"
     if [ -n "$WIFI_CC" ]; then
+      # get-country-code 输出是大写（"= US"），P_COUNTRY 是小写（"us"）
       case "$WIFI_CC" in
-        *"= $P_COUNTRY"*) ;;
+        *"= $(printf '%s' "$P_COUNTRY" | tr 'a-z' 'A-Z')"*) ;;
         *) cmd wifi force-country-code enabled "$P_COUNTRY" >/dev/null 2>&1 ;;
       esac
     fi
@@ -241,8 +277,9 @@ if [ -n "${P_MCC:-}" ]; then
     fi
     WIFI_CC="$(cmd wifi get-country-code 2>/dev/null)"
     if [ -n "$WIFI_CC" ]; then
+      # get-country-code 输出是大写（"= US"），P_COUNTRY 是小写（"us"）
       case "$WIFI_CC" in
-        *"= $P_COUNTRY"*) ;;
+        *"= $(printf '%s' "$P_COUNTRY" | tr 'a-z' 'A-Z')"*) ;;
         *) cmd wifi force-country-code enabled "$P_COUNTRY" >/dev/null 2>&1 ;;
       esac
     fi
