@@ -36,6 +36,28 @@ PROFILE="$(getprop ro.boot.qemu.profile)"
 [ -z "$PROFILE" ] && PROFILE="$(getprop ro.boot.profile)"
 $R -d ro.boot.qemu.profile 2>/dev/null
 $R -d ro.boot.qemu.avd_name 2>/dev/null
+
+# ---- 32 位 ABI 属性：推迟到 apexd.status=ready 之后 -------------------------
+# 64 位 only 的 Play 镜像（system-images;android-34;google_apis_playstore;arm64-v8a）
+# 没有 32 位运行时：/system/bin 和 /apex/com.android.conscrypt/bin 里都只有
+# boringssl_self_test64。若 post-fs-data 就设 ro.product.cpu.abilist32，init 的
+#   on property:apexd.status=ready && property:ro.product.cpu.abilist32=*
+# 会在 apexd 就绪时 exec_start boringssl_self_test_apex32；32 位二进制不存在 →
+# reboot_on_failure → reboot,boringssl-self-check-failed → 反复重启 → Magisk 进 Safe mode。
+# 所以 post-fs-data 先跳过这三个键，等 ready 事件过去后再补上（属性变化不会再触发该 action）。
+DEVICE="$(cat "$MODDIR/.device" 2>/dev/null)"
+[ -n "$DEVICE" ] || DEVICE="$(getprop ro.boot.qemu.device)"
+case "$DEVICE" in ''|*[!a-z0-9_]*) DEVICE=pixel7 ;; esac
+PROP="$MODDIR/devices/$DEVICE.prop"
+[ -f "$PROP" ] || PROP="$MODDIR/devices/pixel7.prop"
+if grep -q '^ro.product.cpu.abilist32=' "$PROP" 2>/dev/null; then
+  i=0
+  while [ "$(getprop apexd.status)" != "ready" ] && [ $i -lt 120 ]; do sleep 0.5; i=$((i + 1)); done
+  for k in ro.product.cpu.abilist32 ro.system.product.cpu.abilist32 ro.vendor.product.cpu.abilist32; do
+    v="$(sed -n "s/^$k=//p" "$PROP" | head -n 1)"
+    [ -n "$v" ] && $R -n "$k" "$v" 2>/dev/null
+  done
+fi
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
 sleep 5
 for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \

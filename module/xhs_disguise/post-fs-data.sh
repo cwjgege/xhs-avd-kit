@@ -7,6 +7,7 @@ R=/debug_ramdisk/resetprop
 
 rp() { $R -n "$1" "$2"; }
 del() { $R --delete "$1" 2>/dev/null; }
+delp() { $R -p --delete "$1" 2>/dev/null; }
 
 MODDIR="${0%/*}"
 [ -d "$MODDIR/devices" ] || MODDIR=/data/adb/modules/xhs_disguise
@@ -20,6 +21,8 @@ if [ ! -f "$PROP" ]; then
   DEVICE=pixel7
   PROP="$MODDIR/devices/pixel7.prop"
 fi
+# 供 service.sh 使用（post-fs-data 末尾会删掉 ro.boot.qemu.device）
+printf '%s\n' "$DEVICE" > "$MODDIR/.device" 2>/dev/null
 
 field() { sed -n "s/^$1=//p" "$PROP" | head -n 1; }
 
@@ -144,6 +147,11 @@ while IFS= read -r line || [ -n "$line" ]; do
   esac
   k="${line%%=*}"
   v="${line#*=}"
+  # 64 位 Play 镜像没有 32 位运行时，也没有 32 位 boringssl 自检二进制：
+  # abilist32 必须等 apexd.status=ready 事件过去后再设（见 service.sh），这里先跳过。
+  case "$k" in
+    *.cpu.abilist32) continue ;;
+  esac
   rp "$k" "$v"
 done < "$PROP"
 
@@ -244,6 +252,37 @@ rp ro.hardware.nfc_nci nxp
 # ---- 隐藏 /system/xbin/su（emulator 镜像里的 su 会露馅）----
 umount /system/xbin 2>/dev/null
 mount -t tmpfs tmpfs /system/xbin
+
+# ---- 清理旧版 K40S 使用的 persist.graphics.egl=emulation ----
+# 真机没有这个属性；现在改为把完整 EGL 目录 bind 到 /vendor/lib64/egl，
+# 让 DenyList 应用也能看到 libEGL_adreno.so（Zygisk Assistant 只卸载源在
+# /data/adb 或 Magisk tmpfs 的挂载，/data/local/tmp 源会保留）。
+delp persist.graphics.egl
+del persist.graphics.egl
+
+mount_vendor_spoof() {
+  local name="$1" src="/vendor/lib64/$1" dst="/data/local/tmp/.ig_$1" tmp="/data/local/tmp/.ig_$1.new"
+  [ -d "$src" ] || return 0
+  rm -rf "$tmp"
+  mkdir -p "$tmp" || return 0
+  cp -a "$src/." "$tmp/" 2>/dev/null || { rm -rf "$tmp"; return 0; }
+  cp -a "$MODDIR/vendor-files/$name/." "$tmp/" 2>/dev/null
+  if [ "$name" = hw ] && [ -f "$tmp/vulkan.ranchu.so" ]; then
+    cp -f "$tmp/vulkan.ranchu.so" "$tmp/vulkan.adreno.so" 2>/dev/null
+  fi
+  chmod 755 "$tmp" 2>/dev/null
+  find "$tmp" -type f -exec chmod 644 {} + 2>/dev/null
+  rm -rf "$dst" 2>/dev/null
+  mv "$tmp" "$dst" 2>/dev/null || return 0
+  mount --bind "$dst" "$src" 2>/dev/null
+  # 按目标路径恢复 SELinux 标签：/vendor/lib64/egl(/.*)? 必须是
+  # same_process_hal_file，标成 vendor_file 会让 surfaceflinger 读不了
+  # libEGL_*.so 而崩溃（"couldn't find an OpenGL ES implementation"）。
+  restorecon -R "$src" 2>/dev/null
+}
+mkdir -p /data/local/tmp
+mount_vendor_spoof egl
+mount_vendor_spoof hw
 
 
 # ---- 每台克隆唯一的 IMEI（按 serialno 派生，补丁 RIL 库内嵌的立即数常量）----

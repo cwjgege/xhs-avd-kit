@@ -218,19 +218,20 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 
 ### Android 14 母版（Redmi K40S 专用）
 
-普通机型继续使用上面的 Android 15 `template-v4` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）母版：
+普通机型继续使用上面的 Android 15 `template-v5` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）Google Play 母版（带 Play 商店 / GMS）：
 
-- 发布：`template-v5-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5-a14/rooted_xhs_a14_template.tar.001
-    - 1500000000 bytes，sha256 `2b0a937192f7e2a28aa6f97a6b7846920203d6a5dedc37c35db027a312d4492f`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5-a14/rooted_xhs_a14_template.tar.002
-    - 1417460480 bytes，sha256 `58d6b27bfdd38c528e6fa603e8054ab6b63a55ca45ca40a2b0dac2102c98f722`
-- 合并后：2917460480 bytes，sha256 `195fec7d06c9d7b1a6bfebf1b755e13015ccb2e4ba80ed9b03c846195ec43a49`
-- 系统镜像：`system-images;android-34;google_apis;arm64-v8a`（r14，zip 1610393229 bytes，sha256 `bd1c323cbdd3c9dd55dde54588b298d172fd126fe16e127a7bd7aeab6897890a`）
+- 发布：`template-v6-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.001
+    - 1800000000 bytes，sha256 `d9267ab06d9e68f75ef7acf197834a103cb4c935e785d2ba80254db76f5e64e1`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.002
+    - 1775958528 bytes，sha256 `f3de803f605eb1f8b7e88f0d57d1f81df580b49aac74ebb311b7694c45022e88`
+- 合并后：3575958528 bytes，sha256 `9a0ce1d09273593c038fd289c97d786e61c49b016de5ac7faccc7871e02bccef`
+- 系统镜像：`system-images;android-34;google_apis_playstore;arm64-v8a`（r14，zip 1548905381 bytes，sha256 `8359fc54b9c91465b8cbc74816e581d143d63deeeded445a2761738b74ea6f67`）。旧的 `google_apis` A14 镜像（`image34`）仍保留在包清单里，已有 K40S 克隆继续用自己的 system image 启动（ramdisk 仍取 `template-a14/ramdisk.img`）。
 - 制作要点：
-  - 从 API 34 Google APIs ARM64 镜像创建 AVD，Magisk 补丁使用 A14 官方 ramdisk（`magiskboot` 解包 → 修补 → gzip 重打包）；Magisk 环境与 A15 母版相同（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant）。
-  - 模板内模块为最新 `xhs_disguise`（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh`）。
-  - 模块 v1.9（下一版母版内置；控制台启动旧母版克隆时也会自动补写）修复 K40S 上 Instagram/GMS 启动崩溃（`couldn't find an OpenGL ES implementation`）：Zygisk Assistant 会为目标 App 卸载模块挂载的 `libEGL_adreno.so`，但 `ro.hardware.egl=adreno` 仍让 EGL 加载器去找它；档案增加 `persist.graphics.egl=emulation`，改用镜像自带的 emulation 驱动。
+  - Play 镜像是 `user` build：`ro.debuggable=0`，`adb root` 不可用（root 走 Magisk `su`）；Magisk 环境沿用旧 A14 母版（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant，denylist `com.google.android.gms` / `gsf` / `vending`，policy `2000|2|0|1|1`），Magisk 补丁 ramdisk 由 Play 镜像的官方 ramdisk 经 `magiskboot` 修补重打包。
+  - 模板内模块为最新 `xhs_disguise` v1.10（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh` / `service.sh`）。
+  - 模块 v1.10 的 32 位 ABI 属性要等 `apexd.status=ready` 之后再设（`service.sh` 补设 `ro.product/system/vendor.product.cpu.abilist32`，`post-fs-data.sh` 先跳过）：64 位 only 的 Play 镜像没有 32 位运行时，也没有 `boringssl_self_test32`，一旦 `ro.product.cpu.abilist32` 非空，init 的 `on property:apexd.status=ready && property:ro.product.cpu.abilist32=*` 会 `exec_start boringssl_self_test_apex32` → 二进制不存在 → `reboot_on_failure reboot,boringssl-self-check-failed` 重启循环 → Magisk 进 Safe mode。
+  - 模块 v1.10 起不再写 `persist.graphics.egl=emulation`：EGL 改为把完整 `/vendor/lib64/egl`（及 `hw`）目录（`cp -a` 原目录 + `vendor-files/` 的 adreno 库）放到 `/data/local/tmp/.ig_*` 再 bind 回原路径，并 `restorecon -R` 恢复 `same_process_hal_file` 标签（不再 `chcon vendor_file`，否则 surfaceflinger 读不了 libEGL_*.so 崩溃）。Zygisk Assistant 只卸载源在 `/data/adb` / Magisk tmpfs 的挂载，`/data/local/tmp` 的绑定在 DenyList 应用里依然可见。
   - 模板内模块 v1.8 新增 `android.hardware.usb.host` / `usb.accessory` 特性 XML：伪装把 `ro.boot.qemu` 置 0 后 SystemServer 不再按 `isEmulator` 启动 UsbService，而 A14 模拟器镜像本身也没声明 USB 特性 → `dumpsys usb` 报 `Can't find service: usb`，UsbManager 为 null，设置首页（TopLevelBatteryPreferenceController）NPE 闪退；补齐后 `dumpsys usb` 正常、设置首页可正常打开。
   - 模板内模块 v1.7 强化模拟器痕迹清理：删除 `ro.boot.qemu` / `ro.kernel.qemu` / `init.svc.qemu-*` / `ro.boot.desk_avd` 等属性；`gsm.version.ril-impl` 运行时纠正为 `Qualcomm RIL 1.0`；K40S 使用 `ro.hardware.egl/gralloc=adreno` 及 `lib*_adreno.so` / `gralloc.adreno.so` 副本；传感器 HAL 改名 `Qualcomm*`；Wi-Fi 使用固定家用 SSID `Xiaomi_5G_8A2C`（WPA2，由 emulator `-netsim-args` 提供，控制台与模块一致）。
   - `redmi_k40s.prop` 将 `ro.board.api_level` / `ro.board.first_api_level` 设为 `31`（真机为 30）：AOSP A14 会把 <=30 当作 legacy HIDL 指纹设备，与模拟器的 AIDL 指纹 HAL 重复注册导致 system_server 崩溃（`BiometricServiceRegistry`）。
