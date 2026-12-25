@@ -32,6 +32,8 @@ ro.hardware.keystore_desede=true
 ro.hardware.vulkan=adreno
 ro.hardware.egl=adreno
 ro.hardware.gralloc=adreno
+# Zygisk 会从目标 App 卸载模块里的 libEGL_adreno.so，强制 EGL 加载器使用镜像自带驱动
+persist.graphics.egl=emulation
 ro.build.fingerprint=Redmi/munch/munch:14/UKQ1.231207.002/V816.0.15.0.ULMCNXM:user/release-keys
 ro.product.build.fingerprint=Xiaomi/munch_cn/missi:14/UKQ1.231207.002/V816.0.15.0.ULMCNXM:user/release-keys
 ro.system.build.fingerprint=Android/missi_phone_cn/missi:14/UKQ1.231207.002/V816.0.15.0.ULMCNXM:user/release-keys

@@ -230,6 +230,7 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 - 制作要点：
   - 从 API 34 Google APIs ARM64 镜像创建 AVD，Magisk 补丁使用 A14 官方 ramdisk（`magiskboot` 解包 → 修补 → gzip 重打包）；Magisk 环境与 A15 母版相同（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant）。
   - 模板内模块为最新 `xhs_disguise`（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh`）。
+  - 模块 v1.9（下一版母版内置；控制台启动旧母版克隆时也会自动补写）修复 K40S 上 Instagram/GMS 启动崩溃（`couldn't find an OpenGL ES implementation`）：Zygisk Assistant 会为目标 App 卸载模块挂载的 `libEGL_adreno.so`，但 `ro.hardware.egl=adreno` 仍让 EGL 加载器去找它；档案增加 `persist.graphics.egl=emulation`，改用镜像自带的 emulation 驱动。
   - 模板内模块 v1.8 新增 `android.hardware.usb.host` / `usb.accessory` 特性 XML：伪装把 `ro.boot.qemu` 置 0 后 SystemServer 不再按 `isEmulator` 启动 UsbService，而 A14 模拟器镜像本身也没声明 USB 特性 → `dumpsys usb` 报 `Can't find service: usb`，UsbManager 为 null，设置首页（TopLevelBatteryPreferenceController）NPE 闪退；补齐后 `dumpsys usb` 正常、设置首页可正常打开。
   - 模板内模块 v1.7 强化模拟器痕迹清理：删除 `ro.boot.qemu` / `ro.kernel.qemu` / `init.svc.qemu-*` / `ro.boot.desk_avd` 等属性；`gsm.version.ril-impl` 运行时纠正为 `Qualcomm RIL 1.0`；K40S 使用 `ro.hardware.egl/gralloc=adreno` 及 `lib*_adreno.so` / `gralloc.adreno.so` 副本；传感器 HAL 改名 `Qualcomm*`；Wi-Fi 使用固定家用 SSID `Xiaomi_5G_8A2C`（WPA2，由 emulator `-netsim-args` 提供，控制台与模块一致）。
   - `redmi_k40s.prop` 将 `ro.board.api_level` / `ro.board.first_api_level` 设为 `31`（真机为 30）：AOSP A14 会把 <=30 当作 legacy HIDL 指纹设备，与模拟器的 AIDL 指纹 HAL 重复注册导致 system_server 崩溃（`BiometricServiceRegistry`）。

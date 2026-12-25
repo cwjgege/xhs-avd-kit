@@ -1,6 +1,6 @@
 id=xhs_disguise
 name=XHS Device Disguise
-version=1.8
-versionCode=9
+version=1.9
+versionCode=10
 author=local
 description=按 profile 伪装整个区域：中/美语言 locale、时区、运营商/SIM(IMSI/ICCID/号码/国家码)、APN、Wi-Fi 国家码与 SSID、GPS、IMEI、蓝牙 MAC、机型指纹、基带/RIL、传感器与 EGL/gralloc、NFC/USB 特性
