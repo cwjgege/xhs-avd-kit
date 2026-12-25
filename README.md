@@ -28,7 +28,7 @@ module/xhs_disguise/     母版里 /data/adb/modules/xhs_disguise 的源文件
                          建议搭配 Android 14 母版，其余 9 套使用 Android 15 母版）
   post-fs-data.sh        按 androidboot.qemu.device 应用机型档案 + qemu 清理 + 按 profile 预置区域/语言/时区/运营商/SIM 属性 + 按 serial 派生 IMEI 并补丁 RIL 库 + NFC 属性
   service.sh             boot 后 qemu 清理 + 按 profile 设置并守护区域（locale/时区/运营商/Wi-Fi 国家码/时间格式）+ 按 serial 生成 MAC/hostname/蓝牙名 + 纠正 baseband
-  system/etc/permissions/  NFC 特性 XML（android.hardware.nfc*.xml，Magisk 覆盖 /system）
+  system/etc/permissions/  NFC / USB 特性 XML（android.hardware.nfc*.xml、android.hardware.usb.{host,accessory}.xml，Magisk 覆盖 /system）
 ```
 
 ## 前置条件
@@ -130,6 +130,7 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 | GPS | `profile.env` 的 `GPS_LAT/GPS_LON` | 每次 `start_avd.sh` / 工作台启动后 `adb emu geo fix`；可手改 |
 | 区域 / 语言 / 时区 / Wi-Fi | profile 内置映射（`cn_xhs` / `us_tiktok`） | 系统语言与 `am get-config` locale、时区、SIM 运营商/IMSI/ICCID/号码/国家码、首选 APN、Wi-Fi 国家码、厂商地区字段全部跟随 profile；`auto_time_zone=0` 防止被宿主机时区改写 |
 | NFC | Magisk 覆盖 `android.hardware.nfc*.xml` + `ro.hardware.nfc_nci=nxp` | 无 NFC 控制器：`pm list features` 能看到 NFC 特性，但 `NfcAdapter` 仍为 null，无真实读卡能力 |
+| USB | Magisk 覆盖 `android.hardware.usb.host.xml` / `android.hardware.usb.accessory.xml` | 伪装把 `ro.boot.qemu` 置 0 后 SystemServer 不再因 `isEmulator` 启动 UsbService，镜像本身也没声明 USB 特性；补上真机本就有的特性让 usb 服务照常启动、`UsbManager` 非空（否则 Android 14 设置首页读电池摘要时 NPE 闪退） |
 
 ## 已验证 (2026-12)
 
@@ -206,29 +207,30 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 `instagram-console`（设备工作台）首次“新建 Android 虚拟机”时会自动下载母版：
 
 - GitHub 单资产上限 2 GiB，母版拆成两片（应用会自动下载、合并并校验完整 sha256）：
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4/rooted_xhs_template.tar.001
-    - 1500000000 bytes，sha256 `532eb1bfae147b427175b8f19c6a6976e930cd40d53aea08880973da82be7765`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4/rooted_xhs_template.tar.002
-    - 1046833920 bytes，sha256 `1e822f7e222f6185912e9b60f9ef87bbae5ebfc5490233fd408bcefbb1fab516`
-- 合并后：2546833920 bytes，sha256 `4885e4917ef4c4725000052eb9a1de02a7ab1f7eb5172f0bcf0dba5cadecdd4c`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5/rooted_xhs_template.tar.001
+    - 1500000000 bytes，sha256 `d72881a9f1b4670b72d6740b128847ef6ea06674595c977dcd5d38cc982c77e8`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5/rooted_xhs_template.tar.002
+    - 1265002240 bytes，sha256 `8477260b222767fe15de24decdc189570a9a6718d08609000e7f0e02d6039b7f`
+- 合并后：2765002240 bytes，sha256 `59af5682fd0a9f1d2e43196e59aea03f20af43106fd59cf2400b6a20fcfa3e8e`
 - 手动合并：`cat rooted_xhs_template.tar.001 rooted_xhs_template.tar.002 > rooted_xhs_template.tar`
 - 解压到 `<data>/avd/template/`（含 `rooted_xhs.avd`、`ramdisk.img`、`profiles/`、`sim/`）
-- 本版模板包含模块 v1.6（完整区域伪装 + 自动时区关闭）、新 SIM 模板（CN EF_AD 2 位 MNC / 美区 ICCID 89012602 / 美区 +1 号码 / FPLMN / CN ICCID 89860012）以及更新后的 profiles。
+- 本版模板包含模块 v1.8（在 v1.6 区域伪装 + 自动时区关闭的基础上，同步 v1.7 的 qemu 属性清理、固定家用 Wi-Fi SSID、RIL/传感器/EGL 伪装，并新增 USB 特性 XML）、新 SIM 模板（CN EF_AD 2 位 MNC / 美区 ICCID 89012602 / 美区 +1 号码 / FPLMN / CN ICCID 89860012）以及更新后的 profiles。
 
 ### Android 14 母版（Redmi K40S 专用）
 
 普通机型继续使用上面的 Android 15 `template-v4` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）母版：
 
-- 发布：`template-v4-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.001
-    - 1500000000 bytes，sha256 `6f5e0f695b3a9306c1f9971e98869a48b8a504d796054983d25f7e48c466af0f`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.002
-    - 1309616896 bytes，sha256 `bc323f36c4142716cabaa632c97b05b84c5a2f6684122ae10bf7b46ef494b69d`
-- 合并后：2809616896 bytes，sha256 `6f135240dce604a04969e26104babfb690c118f491a06efec3bdd30e0e3e36be`
+- 发布：`template-v5-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5-a14/rooted_xhs_a14_template.tar.001
+    - 1500000000 bytes，sha256 `2b0a937192f7e2a28aa6f97a6b7846920203d6a5dedc37c35db027a312d4492f`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v5-a14/rooted_xhs_a14_template.tar.002
+    - 1417460480 bytes，sha256 `58d6b27bfdd38c528e6fa603e8054ab6b63a55ca45ca40a2b0dac2102c98f722`
+- 合并后：2917460480 bytes，sha256 `195fec7d06c9d7b1a6bfebf1b755e13015ccb2e4ba80ed9b03c846195ec43a49`
 - 系统镜像：`system-images;android-34;google_apis;arm64-v8a`（r14，zip 1610393229 bytes，sha256 `bd1c323cbdd3c9dd55dde54588b298d172fd126fe16e127a7bd7aeab6897890a`）
 - 制作要点：
   - 从 API 34 Google APIs ARM64 镜像创建 AVD，Magisk 补丁使用 A14 官方 ramdisk（`magiskboot` 解包 → 修补 → gzip 重打包）；Magisk 环境与 A15 母版相同（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant）。
   - 模板内模块为最新 `xhs_disguise`（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh`）。
+  - 模板内模块 v1.8 新增 `android.hardware.usb.host` / `usb.accessory` 特性 XML：伪装把 `ro.boot.qemu` 置 0 后 SystemServer 不再按 `isEmulator` 启动 UsbService，而 A14 模拟器镜像本身也没声明 USB 特性 → `dumpsys usb` 报 `Can't find service: usb`，UsbManager 为 null，设置首页（TopLevelBatteryPreferenceController）NPE 闪退；补齐后 `dumpsys usb` 正常、设置首页可正常打开。
   - 模板内模块 v1.7 强化模拟器痕迹清理：删除 `ro.boot.qemu` / `ro.kernel.qemu` / `init.svc.qemu-*` / `ro.boot.desk_avd` 等属性；`gsm.version.ril-impl` 运行时纠正为 `Qualcomm RIL 1.0`；K40S 使用 `ro.hardware.egl/gralloc=adreno` 及 `lib*_adreno.so` / `gralloc.adreno.so` 副本；传感器 HAL 改名 `Qualcomm*`；Wi-Fi 使用固定家用 SSID `Xiaomi_5G_8A2C`（WPA2，由 emulator `-netsim-args` 提供，控制台与模块一致）。
   - `redmi_k40s.prop` 将 `ro.board.api_level` / `ro.board.first_api_level` 设为 `31`（真机为 30）：AOSP A14 会把 <=30 当作 legacy HIDL 指纹设备，与模拟器的 AIDL 指纹 HAL 重复注册导致 system_server 崩溃（`BiometricServiceRegistry`）。
   - 档案不写 `ro.frp.pst`（否则 `PersistentDataBlockService` checksum 失败崩溃），并显式写 `ro.debuggable=0` / `ro.adb.secure=1` 遮蔽 A14 镜像的 userdebug 特征。
