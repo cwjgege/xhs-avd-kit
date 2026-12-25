@@ -52,6 +52,16 @@ $R -d init.svc.ranchu-net 2>/dev/null
 $R -d init.svc.ranchu-setup 2>/dev/null
 $R -d init.svc.goldfish-logcat 2>/dev/null
 $R -d init.svc.android-hardware-media-c2-goldfish-hal-1-0 2>/dev/null
+# qemu 标记彻底删除（真机不存在这些属性）；包括 init/属性服务残留的调试键
+for p in ro.boot.qemu ro.kernel.qemu qemu.hw.mainkeys vendor.qemu.dev.bootcomplete \
+         init.svc.qemu-adb-keys init.svc.qemu-adb-setup \
+         init.svc_debug_pid.qemu-adb-keys init.svc_debug_pid.qemu-adb-setup \
+         init.svc_debug_pid.qemu-device-state init.svc_debug_pid.qemu-props \
+         init.svc_debug_pid.qemu-props-bootcomplete \
+         ro.boottime.qemu-adb-keys ro.boottime.qemu-adb-setup ro.boottime.qemu-device-state \
+         ro.boottime.qemu-props ro.boottime.qemu-props-bootcomplete; do
+  $R -d "$p" 2>/dev/null
+done
 
 # ---- 设备名称：Settings 默认 sdk_gphone64_arm64 是明显模拟器痕迹 ----
 MODEL="$(getprop ro.product.model)"
@@ -84,6 +94,22 @@ ensure_adid() {
 }
 ensure_adid
 
+# ---- 固定家用 Wi-Fi SSID / WPA2 口令：与宿主机 -netsim-args 一致 ----
+# netsimd 由同宿主上的模拟器共享，AP 由第一个启动的实例决定；若按克隆派生 SSID，
+# 多开时后启动的克隆会连不上。固定成普通家用 AP 名称，既消除 AndroidWifi 痕迹
+# 也保证任意并发实例都能连接。
+WIFI_SSID="Xiaomi_5G_8A2C"
+WIFI_PSK="munch2026home"
+i=0
+while [ $i -lt 8 ]; do
+  case "$(cmd wifi status 2>/dev/null)" in
+    *"Wifi is connected to \"$WIFI_SSID\""*) break ;;
+  esac
+  cmd wifi connect-network "$WIFI_SSID" wpa2 "$WIFI_PSK" >/dev/null 2>&1
+  i=$((i + 1))
+  sleep 1
+done
+
 # ---- Root 隐藏：目标应用与 GMS 加入 Magisk DenyList，交给 Zygisk Assistant ----
 MAGISK=magisk
 [ -x /debug_ramdisk/magisk ] && MAGISK=/debug_ramdisk/magisk
@@ -98,6 +124,11 @@ BASEBAND="$(cat "$MODDIR/.baseband" 2>/dev/null)"
 if [ -n "$BASEBAND" ]; then
   $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null
   $R -n gsm.version.baseband1 "$BASEBAND" 2>/dev/null
+fi
+# RIL 实现串同理，RIL 启动后会写回 android reference-ril 1.0
+RIL_IMPL="$(cat "$MODDIR/.rilimpl" 2>/dev/null)"
+if [ -n "$RIL_IMPL" ] && [ "$(getprop gsm.version.ril-impl)" != "$RIL_IMPL" ]; then
+  $R -n gsm.version.ril-impl "$RIL_IMPL" 2>/dev/null
 fi
 
 # ---- 每台克隆唯一的 hostname（post-fs-data 里已设过一次，这里防止 init/网络服务覆盖）----
@@ -196,6 +227,9 @@ if [ -n "${P_MCC:-}" ]; then
     if [ -n "$BASEBAND" ] && [ "$(getprop gsm.version.baseband)" != "$BASEBAND" ]; then
       $R -n gsm.version.baseband "$BASEBAND" 2>/dev/null
       $R -n gsm.version.baseband1 "$BASEBAND" 2>/dev/null
+    fi
+    if [ -n "$RIL_IMPL" ] && [ "$(getprop gsm.version.ril-impl)" != "$RIL_IMPL" ]; then
+      $R -n gsm.version.ril-impl "$RIL_IMPL" 2>/dev/null
     fi
     ensure_adid
   done

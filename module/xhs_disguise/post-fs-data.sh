@@ -110,8 +110,9 @@ for k in \
   ro.boot.qemu.settings.system.screen_off_timeout; do
   del "$k"
 done
-# 工作台改用 androidboot.desk_avd（ro.boot.desk_avd）绑定实时流，删除 qemu 名称
+# 删除 qemu/工作台自定义名称；控制台改用 ro.boot.serialno 绑定实时流
 del ro.boot.qemu.avd_name
+del ro.boot.desk_avd
 
 # Build.* 残留的模拟器特征 & 通用 AVB / 调试指纹
 rp ro.build.characteristics "$(field ro.build.characteristics)"
@@ -206,6 +207,8 @@ fi
 # 记录机型 baseband，service.sh 在框架/RIL 启动后会再纠正一次（gsm.version.baseband 会被写回 1.0.0.0）
 BASEBAND="$(field gsm.version.baseband)"
 [ -n "$BASEBAND" ] && printf '%s\n' "$BASEBAND" > "$MODDIR/.baseband"
+RIL_IMPL="$(field gsm.version.ril-impl)"
+[ -n "$RIL_IMPL" ] && printf '%s\n' "$RIL_IMPL" > "$MODDIR/.rilimpl"
 
 # ---- 网络指纹：按 serialno 派生每台克隆唯一的 MAC / hostname ----
 SER="$(getprop ro.serialno)"

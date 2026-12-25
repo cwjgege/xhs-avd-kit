@@ -221,14 +221,15 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 
 - 发布：`template-v4-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
   - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.001
-    - 1500000000 bytes，sha256 `beb2a7ae65e7a71e258a90c1db48996fc22a866fe5f78b826c1091501060f10b`
+    - 1500000000 bytes，sha256 `6f5e0f695b3a9306c1f9971e98869a48b8a504d796054983d25f7e48c466af0f`
   - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v4-a14/rooted_xhs_a14_template.tar.002
-    - 947391232 bytes，sha256 `de8ab95dcf1490ea283390b0209d16891a7b522b203c644b741008def1701d5e`
-- 合并后：2447391232 bytes，sha256 `15ece3b12694719f3e8dd509d50585fd93d122770eae636baaa6528013e6a2df`
+    - 1309616896 bytes，sha256 `bc323f36c4142716cabaa632c97b05b84c5a2f6684122ae10bf7b46ef494b69d`
+- 合并后：2809616896 bytes，sha256 `6f135240dce604a04969e26104babfb690c118f491a06efec3bdd30e0e3e36be`
 - 系统镜像：`system-images;android-34;google_apis;arm64-v8a`（r14，zip 1610393229 bytes，sha256 `bd1c323cbdd3c9dd55dde54588b298d172fd126fe16e127a7bd7aeab6897890a`）
 - 制作要点：
   - 从 API 34 Google APIs ARM64 镜像创建 AVD，Magisk 补丁使用 A14 官方 ramdisk（`magiskboot` 解包 → 修补 → gzip 重打包）；Magisk 环境与 A15 母版相同（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant）。
   - 模板内模块为最新 `xhs_disguise`（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh`）。
+  - 模板内模块 v1.7 强化模拟器痕迹清理：删除 `ro.boot.qemu` / `ro.kernel.qemu` / `init.svc.qemu-*` / `ro.boot.desk_avd` 等属性；`gsm.version.ril-impl` 运行时纠正为 `Qualcomm RIL 1.0`；K40S 使用 `ro.hardware.egl/gralloc=adreno` 及 `lib*_adreno.so` / `gralloc.adreno.so` 副本；传感器 HAL 改名 `Qualcomm*`；Wi-Fi 使用固定家用 SSID `Xiaomi_5G_8A2C`（WPA2，由 emulator `-netsim-args` 提供，控制台与模块一致）。
   - `redmi_k40s.prop` 将 `ro.board.api_level` / `ro.board.first_api_level` 设为 `31`（真机为 30）：AOSP A14 会把 <=30 当作 legacy HIDL 指纹设备，与模拟器的 AIDL 指纹 HAL 重复注册导致 system_server 崩溃（`BiometricServiceRegistry`）。
   - 档案不写 `ro.frp.pst`（否则 `PersistentDataBlockService` checksum 失败崩溃），并显式写 `ro.debuggable=0` / `ro.adb.secure=1` 遮蔽 A14 镜像的 userdebug 特征。
   - `ro.miui.region=CN` 保留档案值（`post-fs-data.sh` 优先保留真机档案指定值，不再被 profile 地区覆盖）；non-A/B 模拟器清掉 `ro.boot.slot_suffix` / `ro.boot.updated_parts`，避免 update_verifier 反复重启。
