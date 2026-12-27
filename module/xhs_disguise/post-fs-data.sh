@@ -119,6 +119,7 @@ del ro.boot.desk_avd
 
 # Build.* 残留的模拟器特征 & 通用 AVB / 调试指纹
 rp ro.build.characteristics "$(field ro.build.characteristics)"
+rp ro.bootmode normal
 rp ro.boot.verifiedbootstate green
 rp ro.boot.flash.locked 1
 rp ro.boot.warranty_bit 0
@@ -261,28 +262,104 @@ delp persist.graphics.egl
 del persist.graphics.egl
 
 mount_vendor_spoof() {
-  local name="$1" src="/vendor/lib64/$1" dst="/data/local/tmp/.ig_$1" tmp="/data/local/tmp/.ig_$1.new"
+  local src="$1" data="$2"; shift 2
   [ -d "$src" ] || return 0
+  local tag dst tmp f
+  tag="$(printf '%s' "${src#/}" | tr '/' '_')"
+  dst="/data/local/tmp/.ig_$tag"; tmp="$dst.new"
   rm -rf "$tmp"
   mkdir -p "$tmp" || return 0
   cp -a "$src/." "$tmp/" 2>/dev/null || { rm -rf "$tmp"; return 0; }
-  cp -a "$MODDIR/vendor-files/$name/." "$tmp/" 2>/dev/null
-  if [ "$name" = hw ] && [ -f "$tmp/vulkan.ranchu.so" ]; then
+  [ -n "$data" ] && cp -a "$MODDIR/vendor-files/$data/." "$tmp/" 2>/dev/null
+  [ "$data" = bin ] && chmod 755 "$tmp/hw/"* "$tmp/qemu-props" 2>/dev/null
+  # Vulkan 驱动按 ro.hardware.vulkan=adreno 查找 vulkan.adreno.so
+  if [ "$data" = hw ] && [ -f "$tmp/vulkan.ranchu.so" ]; then
     cp -f "$tmp/vulkan.ranchu.so" "$tmp/vulkan.adreno.so" 2>/dev/null
   fi
+  # 删除模拟器命名的残留（emulation / ranchu / qemu-props / fstab ...）
+  for f in "$@"; do rm -rf "$tmp/$f"; done
   chmod 755 "$tmp" 2>/dev/null
-  find "$tmp" -type f -exec chmod 644 {} + 2>/dev/null
   rm -rf "$dst" 2>/dev/null
   mv "$tmp" "$dst" 2>/dev/null || return 0
   mount --bind "$dst" "$src" 2>/dev/null
+  # /data 挂的是 nosuid，bind 挂载会继承 nosuid；nosuid 挂载上 exec 会禁用
+  # SELinux 域转换（avc: denied nosuid_transition / execute_no_trans），init 无法
+  # 启动 /vendor/bin/hw 下的 HAL，必须欠掉 nosuid。
+  mount -o remount,suid "$src" 2>/dev/null
   # 按目标路径恢复 SELinux 标签：/vendor/lib64/egl(/.*)? 必须是
   # same_process_hal_file，标成 vendor_file 会让 surfaceflinger 读不了
   # libEGL_*.so 而崩溃（"couldn't find an OpenGL ES implementation"）。
   restorecon -R "$src" 2>/dev/null
+  # 改名的 mapper 实现库不在 vendor_file_contexts 里，显式打上 same_process_hal_file
+  if [ "$data" = hw ]; then
+    chcon u:object_r:same_process_hal_file:s0 \
+      "$src/android.hardware.graphics.mapper@3.0-impl-adreno.so" 2>/dev/null
+  fi
 }
 mkdir -p /data/local/tmp
-mount_vendor_spoof egl
-mount_vendor_spoof hw
+# egl/hw：叠加 adreno 库并删掉 libEGL_emulation.so / vulkan.ranchu.so 等残留
+mount_vendor_spoof /vendor/lib64/egl egl \
+  libEGL_emulation.so libGLESv1_CM_emulation.so libGLESv2_emulation.so \
+  libEGL_angle.so libGLESv1_CM_angle.so libGLESv2_angle.so
+mount_vendor_spoof /vendor/lib64/hw hw vulkan.ranchu.so gralloc.default.so \
+  android.hardware.graphics.mapper@3.0-impl-ranchu.so
+# /vendor/bin：qemu-props / init.ranchu*.sh 启动阶段还要用，先保留（qemu-props 用打过
+# .gpipe_dprctd 补丁的副本）；service.sh 启动完成后再从 overlay 里删掉。
+# /vendor/etc：删掉 fstab.ranchu / init.ranchu.rc（init 已在挂载前解析完 rc）。
+mount_vendor_spoof /vendor/bin bin
+mount_vendor_spoof /vendor/etc "" fstab.ranchu init/hw/init.ranchu.rc
+
+# ---- /vendor/lib64 单个库覆盖：设备节点改名后的路径 + 去掉 ANDROID_EMU_* 扩展 ----
+for f in "$MODDIR"/vendor-files/lib64/*.so; do
+  [ -f "$f" ] || continue
+  n="${f##*/}"
+  dst="/data/local/tmp/.ig_lib64_$n"
+  cp -f "$f" "$dst" 2>/dev/null || continue
+  chmod 644 "$dst" 2>/dev/null
+  mount --bind "$dst" "/vendor/lib64/$n" 2>/dev/null
+  mount -o remount,suid "/vendor/lib64/$n" 2>/dev/null
+  restorecon "/vendor/lib64/$n" 2>/dev/null
+done
+
+# ---- /proc/cpuinfo：模拟器内核报 Apple M 系列（implementer 0x61 / part 0x000）-
+# 改成普通 ARM Cortex 大小核（big.LITTLE）。核数沿用内核报告的核数。
+spoof_cpuinfo() {
+  local dst=/data/local/tmp/.ig_cpuinfo n i
+  n=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+  case "$n" in ''|*[!0-9]*) n=8 ;; esac
+  [ "$n" -ge 1 ] || n=8
+  {
+    i=0
+    while [ "$i" -lt "$n" ]; do
+      printf 'processor\t: %d\n' "$i"
+      printf 'BogoMIPS\t: 49.15\n'
+      printf 'Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\n'
+      printf 'CPU implementer\t: 0x41\n'
+      printf 'CPU architecture: 8\n'
+      if [ "$i" -ge $((n / 2)) ]; then
+        printf 'CPU variant\t: 0x4\n'
+        printf 'CPU part\t: 0xd41\n'
+      else
+        printf 'CPU variant\t: 0x1\n'
+        printf 'CPU part\t: 0xd05\n'
+      fi
+      printf 'CPU revision\t: 0\n\n'
+      i=$((i + 1))
+    done
+  } > "$dst" 2>/dev/null
+  [ -s "$dst" ] && mount --bind "$dst" /proc/cpuinfo 2>/dev/null
+}
+spoof_cpuinfo
+
+# ---- 隐藏 emulator 内核设备节点：改名而不是删除（保留 inode）----
+# goldfish_* 必须在 zygote/surfaceflinger 启动前改名：修补后的 GL 库已把路径改成
+# /dev/.gXXX，否则 eglInitialize 会报 "failed to connect to opengles pipe"。
+# vport*/hvc* 留给 service.sh：RIL/蓝牙/GNSS 开机时按 vendor.qemu.vport.* 属性打开
+# /dev/vport8p*，/dev/bluetooth0 也由 init 在该属性出现时链到原路径。
+for pair in goldfish_pipe_dprctd:.gpipe_dprctd goldfish_sync:.gsync goldfish_address_space:.gaddr; do
+  d="${pair%%:*}"; h="${pair#*:}"
+  [ -e "/dev/$d" ] && mv "/dev/$d" "/dev/$h" 2>/dev/null
+done
 
 
 # ---- 每台克隆唯一的 IMEI（按 serialno 派生，补丁 RIL 库内嵌的立即数常量）----

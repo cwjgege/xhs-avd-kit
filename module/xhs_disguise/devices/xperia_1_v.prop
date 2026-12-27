@@ -33,5 +33,5 @@ ro.board.platform=kalama
 ro.boot.hardware.platform=kalama
 ro.boot.hardware.sku=XQ-DQ54
 ro.boot.product.hardware.sku=XQ-DQ54
-ro.bootloader=unknown
+ro.bootloader=XQ-DQ54_67.2.A.2.60
 gsm.version.baseband=MPSS.DE.6.0-00013-SM8550-1

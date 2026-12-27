@@ -33,5 +33,5 @@ ro.board.platform=pineapple
 ro.boot.hardware.platform=pineapple
 ro.boot.hardware.sku=23127PN0CG
 ro.boot.product.hardware.sku=23127PN0CG
-ro.bootloader=unknown
+ro.bootloader=OS2.0.6.0.VNCMIXM
 gsm.version.baseband=MPSS.DE.6.0-00013-SM8650-1

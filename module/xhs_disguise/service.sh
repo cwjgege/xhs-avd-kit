@@ -40,6 +40,46 @@ $R -d ro.boot.qemu.avd_name 2>/dev/null
 until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done
 sleep 5
 
+# ---- 清掉模拟器残留：
+# init.ranchu.rc 在 post-fs-data 挂载前已被 init 解析，goldfish-logcat 服务仍会
+# 写已被隐藏的 /dev/hvc1（退出码 1 → 5s 重启循环并污染属性）；另外关闭默认启用的
+# EmulationPixel7 资源 overlay（其 APK 路径 /product/overlay/EmulationPixel7/...
+# 会出现在每个应用的 /proc/self/maps，带 "emulation" 字样）。
+setprop ctl.stop goldfish-logcat >/dev/null 2>&1
+cmd overlay disable com.android.internal.emulation.pixel_7 >/dev/null 2>&1
+cmd overlay disable com.android.systemui.emulation.pixel_7 >/dev/null 2>&1
+sleep 1
+for k in init.svc.goldfish-logcat init.svc_debug_pid.goldfish-logcat \
+         sys.init.updatable_crashing_process_name sys.init.updatable_crashing; do
+  $R -d "$k" 2>/dev/null
+done
+
+# ---- 隐藏 emulator 内核设备节点：改名而不是删除（保留 inode，已打开的 fd 继续可用）----
+# 库里的路径字符串已由 patch_vendor_libs.py 同步改成 .gXXX；/dev/bluetooth0 指向
+# vport8p2，改名后同步改链；/proc/cpuinfo 由 post-fs-data 的 bind 覆盖。
+for pair in goldfish_pipe_dprctd:.gpipe_dprctd goldfish_sync:.gsync goldfish_address_space:.gaddr; do
+  d="${pair%%:*}"; h="${pair#*:}"
+  [ -e "/dev/$d" ] && mv "/dev/$d" "/dev/$h" 2>/dev/null
+done
+for d in /dev/vport*; do
+  [ -e "$d" ] || continue
+  mv "$d" "/dev/.${d##*/}" 2>/dev/null
+done
+[ -L /dev/bluetooth0 ] && ln -sfn /dev/.vport8p2 /dev/bluetooth0 2>/dev/null
+for d in /dev/hvc*; do
+  [ -e "$d" ] || continue
+  mv "$d" "/dev/.${d##*/}" 2>/dev/null
+done
+# /sys/bus/platform/drivers/goldfish_pipe 无法删除，用空 tmpfs 盖住整个 drivers 目录
+mount -t tmpfs tmpfs /sys/bus/platform/drivers 2>/dev/null
+
+# ---- 电池：模拟器默认 100% 且插着 AC（envcheck 判为默认模拟器）；改成放电中的 86% ----
+dumpsys battery set level 86 >/dev/null 2>&1
+dumpsys battery set status 3 >/dev/null 2>&1
+dumpsys battery set ac 0 >/dev/null 2>&1
+dumpsys battery set usb 0 >/dev/null 2>&1
+dumpsys battery set wireless 0 >/dev/null 2>&1
+
 # ---- 32 位 ABI 属性：必须等 boot 完成（finishBooting 结束）之后再设 ----------
 # 64 位 only 的 Play 镜像（system-images;android-34;google_apis_playstore;arm64-v8a）
 # 没有 32 位运行时（没有 32 位 boringssl 自检二进制，也没有 zygote_secondary）：
@@ -63,8 +103,19 @@ fi
 for p in vendor.qemu.sf.fake_camera qemu.sf.lcd_density \
          ro.boot.qemu.adb.pubkey ro.boot.qemu.virtiowifi ro.boot.logcat ro.boot.debug.hwui.renderer \
          ro.boot.dalvik.vm.heapsize ro.boot.opengles.version \
-         vendor.qemu.vport.bluetooth vendor.qemu.vport.modem; do
+         vendor.qemu.vport.bluetooth vendor.qemu.vport.modem vendor.qemu.vport.gnss; do
   $R -d "$p" 2>/dev/null
+done
+# 启动阶段的 oneshot 服务跑完后再从 /vendor/bin overlay 里隐藏这些程序/脚本：
+# qemu-props 在 on boot 运行（经补丁后的 .gpipe_dprctd 拿 vendor.qemu.vport.* 等属性）；
+# init.ranchu-net.sh 在 post-fs-data 建 mac80211_hwsim 网卡（Wi-Fi 必需）；
+# init.ranchu-core.sh 在 dev.bootcomplete 运行；qemu-export-property 导出 adb key/device_state。
+w=0
+while [ "$(getprop init.svc.qemu-props-bootcomplete)" = running ] && [ $w -lt 8 ]; do
+  sleep 1; w=$((w + 1))
+done
+for f in qemu-props qemu-export-property init.ranchu-core.sh init.ranchu-net.sh; do
+  rm -f "/vendor/bin/$f" 2>/dev/null
 done
 $R -d init.svc.qemu-props 2>/dev/null
 $R -d init.svc.qemu-device-state 2>/dev/null
@@ -96,7 +147,7 @@ fi
 PKGS="$(pm list packages 2>/dev/null)"
 for p in com.android.emulator.multidisplay com.google.android.networkstack.tethering.emulator \
          com.android.internal.ranchu.commonoverlay com.google.android.connectivity.resources.goldfish.overlay \
-         com.android.emulator.radio.config; do
+         com.android.emulator.radio.config com.google.android.googlesdksetup; do
   case "$PKGS" in
     *"package:$p"*) pm uninstall --user 0 "$p" >/dev/null 2>&1 ;;
   esac

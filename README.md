@@ -220,16 +220,26 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 
 普通机型继续使用上面的 Android 15 `template-v5` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）Google Play 母版（带 Play 商店 / GMS）：
 
-- 发布：`template-v6-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同）
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.001
-    - 1900000000 bytes，sha256 `1a8b223a1f8bca9ad78ea5b519f0a990a3c5428fbfdc88b609667449a767424a`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v6-a14/rooted_xhs_a14_template.tar.002
-    - 1812469504 bytes，sha256 `e83955285cbfc5f7d35c2b0582f73c0bf5f116461a1c1a3c41ef37abcd236764`
-- 合并后：3712469504 bytes，sha256 `67204225fca83134a714d07196005d6d29d251fca056dd58e7e5be3ee5fc1900`
+- 发布：`template-v7-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同；内置模块 v1.11）
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.001
+    - 1000000000 bytes，sha256 `65aa666b5d921b6aef3b0dff0d8bfc8734e325c187f84ac8038d0f342fc3ae15`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.002
+    - 1000000000 bytes，sha256 `6a3222ce2c8bc253fbab6b72fe72229b3bb55cf8124caab0c642feb469caf25e`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.003
+    - 1000000000 bytes，sha256 `5ac3e3b09549049dda0205956d8cf4d508c8f21446332c502d574579756e374c`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.004
+    - 908403200 bytes，sha256 `35c8c28dafc50ca3f7425ff34a0114c6cce6fea62e1c5b1fde7b902e5824063e`
+- 合并后：3908403200 bytes，sha256 `1b16a146adc78c59ac2f80a40d320ab258aafb2c521b3da3f378586944f49dd9`
 - 系统镜像：`system-images;android-34;google_apis_playstore;arm64-v8a`（r14，zip 1548905381 bytes，sha256 `8359fc54b9c91465b8cbc74816e581d143d63deeeded445a2761738b74ea6f67`）。旧的 `google_apis` A14 镜像（`image34`）仍保留在包清单里，已有 K40S 克隆继续用自己的 system image 启动（ramdisk 仍取 `template-a14/ramdisk.img`）。
 - 制作要点：
   - Play 镜像是 `user` build：`ro.debuggable=0`，`adb root` 不可用（root 走 Magisk `su`）；Magisk 环境沿用旧 A14 母版（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant，denylist `com.google.android.gms` / `gsf` / `vending`，policy `2000|2|0|1|1`），Magisk 补丁 ramdisk 由 Play 镜像的官方 ramdisk 经 `magiskboot` 修补重打包。
-  - 模板内模块为最新 `xhs_disguise` v1.10（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh` / `service.sh`）。
+  - 模板内模块为最新 `xhs_disguise` v1.11（含 `devices/redmi_k40s.prop` 与本仓库最新 `post-fs-data.sh` / `service.sh`）。
+  - 模块 v1.11 去模拟器痕迹（envcheck 24 → 5，仅剩 `/debug_ramdisk`、宿主 gfxstream 给出的 GL renderer/version/`ANDROID_EMU_*` 扩展 3 项、USB 调试）：
+    - `vendor-files/patch_vendor_libs.py` 等长替换 EGL/GLES/Vulkan/encoder/allocator/camera/codec2/sensors/mapper/qemu-props 里的 `emulation`/`ranchu`/`goldfish`/`ANDROID_EMU_` 字串；mapper 实现库改名为 `android.hardware.graphics.mapper@3.0-impl-adreno.so` 并单独 `chcon same_process_hal_file`（libui 回退加载仍能匹配 `-impl*.so`，应用 maps 不再出现 ranchu）。
+    - `post-fs-data.sh` 在 zygote 前把 `/dev/goldfish_pipe_dprctd|sync|address_space` 改名为 `/dev/.gpipe_dprctd|.gsync|.gaddr`（库内路径同步补丁、保 inode/fd），并 bind 伪造 `/proc/cpuinfo`（Cortex-A55/A76、implementer 0x41、非 Apple）。
+    - `/vendor/bin` 整目录 overlay 保留 `qemu-props`（换成打过 `.gpipe_dprctd` 路径补丁的副本）/`init.ranchu-core.sh`/`init.ranchu-net.sh`，供开机阶段初始化 modem/蓝牙/GNSS 属性与 mac80211_hwsim 网卡；`service.sh` 等 `sys.boot_completed` 后再从 overlay 删除这些脚本，并把 `/dev/vport* /dev/hvc*` 改名、修正 `/dev/bluetooth0 -> /dev/.vport8p2`（保已打开的 fd）。
+    - `service.sh` 停 `goldfish-logcat` 并清属性、`cmd overlay disable` 两个 `EmulationPixel7` 资源 overlay（消除 maps 里的 `emulation` APK 路径）、tmpfs 覆盖 `/sys/bus/platform/drivers`、电池调为 86% 放电；5 个 profile 的 `ro.bootloader=unknown` 改为可信值。
+    - 模板 userdata 已预关闭两个 overlay，开机即生效。
   - 模块 v1.10 的 32 位 ABI 属性（`ro.product/system/vendor.product.cpu.abilist32`）由 `post-fs-data.sh` 跳过、`service.sh` 等 `sys.boot_completed=1` 后 5 秒再补设（设备 id 由 `post-fs-data.sh` 写到 `$MODDIR/.device`，因为末尾会删掉 `ro.boot.qemu.device`）：
     - 提前到 `apexd.status=ready` 设会踩 init.rc 的 `on property:apexd.status=ready && property:ro.product.cpu.abilist32=*` → `exec_start boringssl_self_test_apex32`：64 位 only 的 Play 镜像没有 32 位运行时，也没有 `boringssl_self_test32` → `reboot_on_failure reboot,boringssl-self-check-failed` 重启循环 → Magisk 进 Safe mode。
     - 但设得太早（开机中）也不行：`ro.zygote=zygote64` 没有 zygote_secondary，system_server `finishBooting` → `ZygoteProcess.bootCompleted()` 看到 abilist32 非空就去连 zygote_secondary → `ZygoteStartFailedEx: Error connecting to zygote` 反复崩。等 boot_completed 之后再设，`am get-config` 里 `abi: arm64-v8a,armeabi-v7a,armeabi` 正常，system_server 稳定。
