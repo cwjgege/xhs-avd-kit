@@ -220,16 +220,17 @@ MSISDN/MBDN 和 EF_FPLMN；EF_AD 最后一字节是 MNC 长度，2 位 MNC 用 `
 
 普通机型继续使用上面的 Android 15 `template-v5` 母版；`redmi_k40s` 使用独立的真 Android 14（API 34）Google Play 母版（带 Play 商店 / GMS）：
 
-- 发布：`template-v7-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同；内置模块 v1.11）
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.001
-    - 1000000000 bytes，sha256 `65aa666b5d921b6aef3b0dff0d8bfc8734e325c187f84ac8038d0f342fc3ae15`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.002
-    - 1000000000 bytes，sha256 `6a3222ce2c8bc253fbab6b72fe72229b3bb55cf8124caab0c642feb469caf25e`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.003
-    - 1000000000 bytes，sha256 `5ac3e3b09549049dda0205956d8cf4d508c8f21446332c502d574579756e374c`
-  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v7-a14/rooted_xhs_a14_template.tar.004
-    - 908403200 bytes，sha256 `35c8c28dafc50ca3f7425ff34a0114c6cce6fea62e1c5b1fde7b902e5824063e`
-- 合并后：3908403200 bytes，sha256 `1b16a146adc78c59ac2f80a40d320ab258aafb2c521b3da3f378586944f49dd9`
+- 发布：`template-v8-a14`（解压到 `<data>/avd/template-a14/`，目录结构与 A15 母版相同；内置 xhs_disguise v1.12、p2net 1.1.0、dbg_ramdisk_hider v1.1、usb_debug_hider v1.2，并附带 `kernel-ranchu-k40s.gz` 4.19 内核）
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v8-a14/rooted_xhs_a14_template.tar.000
+    - 1000000000 bytes，sha256 `6911b5a9a15bd198ca467d36ec764b09c2f63dd71dae657d0e75afe21b140d3e`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v8-a14/rooted_xhs_a14_template.tar.001
+    - 1000000000 bytes，sha256 `c5cb4d1fa2daa6634abf78b9d2f29257f9cd483fbf59fadc868f8a11f161f485`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v8-a14/rooted_xhs_a14_template.tar.002
+    - 1000000000 bytes，sha256 `701be88abd3df1669a136a2ca281ee2919fd2e940477d8bbab1e41516e27c24f`
+  - https://github.com/cwjgege/xhs-avd-kit/releases/download/template-v8-a14/rooted_xhs_a14_template.tar.003
+    - 959999488 bytes，sha256 `d9f90442e6e8b99c94b957a5a63f5a13a81e473c48d4bec9edc7030d6a6e0cf2`
+- 合并后：3959999488 bytes，sha256 `136d0e9b0d8034c5d6be9aecb378890a84435c4241f82936a872ca5be552430d`
+- 旧版回滚：`template-v7-a14`（内置 v1.11，4 卷，合并 sha256 `1b16a146adc78c59ac2f80a40d320ab258aafb2c521b3da3f378586944f49dd9`）仍保留在 releases。
 - 系统镜像：`system-images;android-34;google_apis_playstore;arm64-v8a`（r14，zip 1548905381 bytes，sha256 `8359fc54b9c91465b8cbc74816e581d143d63deeeded445a2761738b74ea6f67`）。旧的 `google_apis` A14 镜像（`image34`）仍保留在包清单里，已有 K40S 克隆继续用自己的 system image 启动（ramdisk 仍取 `template-a14/ramdisk.img`）。
 - 制作要点：
   - Play 镜像是 `user` build：`ro.debuggable=0`，`adb root` 不可用（root 走 Magisk `su`）；Magisk 环境沿用旧 A14 母版（Magisk 31.1 / Zygisk Next 1.5.3 / Zygisk Assistant，denylist `com.google.android.gms` / `gsf` / `vending`，policy `2000|2|0|1|1`），Magisk 补丁 ramdisk 由 Play 镜像的官方 ramdisk 经 `magiskboot` 修补重打包。
