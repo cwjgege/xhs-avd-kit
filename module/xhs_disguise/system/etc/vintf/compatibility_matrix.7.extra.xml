@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<compatibility-matrix version="7.0" type="framework" level="7">
+    <kernel version="4.19.157" level="7"/>
+</compatibility-matrix>

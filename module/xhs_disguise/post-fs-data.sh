@@ -322,26 +322,22 @@ for f in "$MODDIR"/vendor-files/lib64/*.so; do
 done
 
 # ---- /proc/cpuinfo：模拟器内核报 Apple M 系列（implementer 0x61 / part 0x000）-
-# 改成普通 ARM Cortex 大小核（big.LITTLE）。核数沿用内核报告的核数。
+# 改成 Redmi K40S (SM8250-AC/SD870) 真机 8 核：4×Cortex-A55 + 4×Cortex-A77。
 spoof_cpuinfo() {
-  local dst=/data/local/tmp/.ig_cpuinfo n i
-  n=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
-  case "$n" in ''|*[!0-9]*) n=8 ;; esac
-  [ "$n" -ge 1 ] || n=8
+  local dst=/data/local/tmp/.ig_cpuinfo i
   {
     i=0
-    while [ "$i" -lt "$n" ]; do
+    while [ "$i" -lt 8 ]; do
       printf 'processor\t: %d\n' "$i"
       printf 'BogoMIPS\t: 49.15\n'
       printf 'Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\n'
       printf 'CPU implementer\t: 0x41\n'
       printf 'CPU architecture: 8\n'
-      if [ "$i" -ge $((n / 2)) ]; then
-        printf 'CPU variant\t: 0x4\n'
-        printf 'CPU part\t: 0xd41\n'
-      else
-        printf 'CPU variant\t: 0x1\n'
+      printf 'CPU variant\t: 0x1\n'
+      if [ "$i" -lt 4 ]; then
         printf 'CPU part\t: 0xd05\n'
+      else
+        printf 'CPU part\t: 0xd0d\n'
       fi
       printf 'CPU revision\t: 0\n\n'
       i=$((i + 1))
@@ -417,3 +413,6 @@ patch_ril_imei
 
 # 设备选择标记已在上面读取并应用，删除避免留 qemu 痕迹
 del ro.boot.qemu.device
+
+# ---- /proc/bootconfig & /proc/cmdline 伪装（P1）----
+[ -x "$MODDIR/bootspoof.sh" ] && "$MODDIR/bootspoof.sh" apply --quiet >/dev/null 2>&1 || true

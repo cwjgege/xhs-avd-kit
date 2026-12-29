@@ -1,0 +1,13 @@
+# sepolicy.rule for bootspoof.sh (place in Magisk module root; Magisk loads it at boot)
+# Needed because chcon of a file on /data (ext4, labeledfs) to proc_bootconfig /
+# proc_cmdline requires the filesystem associate permission for those types.
+# Without it chcon fails with: avc: denied { associate } ... tclass=filesystem
+allow proc_bootconfig labeledfs filesystem associate
+allow proc_cmdline labeledfs filesystem associate
+# Optional coverage if staging on tmpfs (not default):
+allow proc_bootconfig tmpfs filesystem associate
+allow proc_cmdline tmpfs filesystem associate
+# Relabel/read/write permission for the Magisk script domain (needed when
+# updating an already bind-mounted staging file in place).
+allow magisk proc_bootconfig file { relabelfrom relabelto read write append open getattr setattr }
+allow magisk proc_cmdline file { relabelfrom relabelto read write append open getattr setattr }

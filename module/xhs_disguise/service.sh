@@ -46,8 +46,11 @@ sleep 5
 # EmulationPixel7 资源 overlay（其 APK 路径 /product/overlay/EmulationPixel7/...
 # 会出现在每个应用的 /proc/self/maps，带 "emulation" 字样）。
 setprop ctl.stop goldfish-logcat >/dev/null 2>&1
-cmd overlay disable com.android.internal.emulation.pixel_7 >/dev/null 2>&1
-cmd overlay disable com.android.systemui.emulation.pixel_7 >/dev/null 2>&1
+cmd overlay disable --user 0 com.android.internal.emulation.pixel_7 >/dev/null 2>&1
+cmd overlay disable --user 0 com.android.systemui.emulation.pixel_7 >/dev/null 2>&1
+# OMS 的 onUnlockedUser 可能晚于 sys.boot_completed，解锁后会按旧状态重载；
+# 延迟多次重试，确保 user 0 的 overlay 状态最终落盘为禁用。
+nohup sh -c 'sleep 12; cmd overlay disable --user 0 com.android.internal.emulation.pixel_7 >/dev/null 2>&1; cmd overlay disable --user 0 com.android.systemui.emulation.pixel_7 >/dev/null 2>&1; sleep 12; cmd overlay disable --user 0 com.android.internal.emulation.pixel_7 >/dev/null 2>&1; cmd overlay disable --user 0 com.android.systemui.emulation.pixel_7 >/dev/null 2>&1' >/dev/null 2>&1 &
 sleep 1
 for k in init.svc.goldfish-logcat init.svc_debug_pid.goldfish-logcat \
          sys.init.updatable_crashing_process_name sys.init.updatable_crashing; do

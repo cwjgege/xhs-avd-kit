@@ -1,6 +1,6 @@
 id=xhs_disguise
 name=XHS Device Disguise
-version=1.11
-versionCode=12
+version=1.12
+versionCode=13
 author=local
-description=按 profile 伪装整个区域：中/美语言 locale、时区、运营商/SIM(IMSI/ICCID/号码/国家码)、APN、Wi-Fi 国家码与 SSID、GPS、IMEI、蓝牙 MAC、机型指纹、基带/RIL、传感器与 EGL/gralloc、NFC/USB 特性；v1.11 清 goldfish/qemu 残留设备与库、假 ARM cpuinfo、电池 86% 放电
+description=按 profile 伪装整个区域：中/美语言 locale、时区、运营商/SIM(IMSI/ICCID/号码/国家码)、APN、Wi-Fi 国家码与 SSID、GPS、IMEI、蓝牙 MAC、机型指纹、基带/RIL、传感器与 EGL/gralloc、NFC/USB 特性；v1.12 修复 A14 VINTF 弹窗、新增 bootspoof 伪装 /proc/bootconfig 与 cmdline、8 核 A55/A77 cpuinfo、ro.kernel.version=4.19、libOpenglSystemCommon 适配 ANDROID_GLM_gles 扩展、延迟重试禁用 EmulationPixel7 overlay
